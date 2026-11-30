@@ -121,6 +121,12 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.17 (30 Nov 2026) – **Paste no longer freezes the page.** The paste is
+  caught on the clipboard event, blank rows (a whole-column Excel selection
+  brings a million rows of tabs) are dropped there, and only an 8-row preview
+  goes into the box. Before, the browser tried to lay out the full paste in the
+  textarea and Chrome showed "Page Unresponsive". Processing itself takes well
+  under a second. Stored keys and the A–AD layout are unchanged.
 - v2.16 (27 Nov 2026) – **BULK codes retired.** Clockwork container stock
   now sits on the home codes in HOME (the BULK codes were written off into
   them on 27 Nov 2026). A code the stock planner tracks counts as stock held,

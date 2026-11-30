@@ -211,7 +211,8 @@ textarea{width:100%;min-height:150px;font-size:11px;font-family:Consolas,monospa
     <h3>Paste today's data <button class="x" onclick="closeOv('pasteOv')" aria-label="Close">×</button></h3>
     <div class="body">
       <p>Refresh the <b>Order tracker</b> Excel query (<b>ordertracker_live.sql</b>), select <b>columns A to AD</b> for every row (the header row is fine either way), copy, and paste below. Loading replaces yesterday's data. Works orders come from the production planner and containers from the stock planner, read live each time the page opens, after every paste, when you come back to the tab and every 15 minutes.</p>
-      <textarea id="pasteTa" placeholder="Paste here…" spellcheck="false"></textarea>
+      <textarea id="pasteTa" placeholder="Paste here…" spellcheck="false" onpaste="takePaste(event)" oninput="PASTE_BUF=''"></textarea>
+      <div class="sm" id="pastePrev" style="display:none;white-space:pre;overflow:hidden;max-height:120px;font-family:Consolas,monospace;font-size:10px;color:var(--mute)"></div>
     </div>
     <div class="foot">
       <button class="btn btn-navy" onclick="loadPaste()">Load data</button>
@@ -329,7 +330,7 @@ textarea{width:100%;min-height:150px;font-size:11px;font-family:Consolas,monospa
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.15';
+const APP_VER='2.17';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -1194,15 +1195,30 @@ function renderData(v){
 }
 
 /* ── editor: paste, settings, publish ──────────────────────────────────── */
-function openPaste(){document.getElementById('pasteTa').value='';document.getElementById('pasteMsg').textContent='';document.getElementById('pasteOv').classList.add('show');document.getElementById('pasteTa').focus()}
+function openPaste(){PASTE_BUF='';document.getElementById('pasteTa').value='';document.getElementById('pasteTa').placeholder='Paste here…';document.getElementById('pastePrev').style.display='none';document.getElementById('pasteMsg').textContent='';document.getElementById('pasteOv').classList.add('show');document.getElementById('pasteTa').focus()}
 function closeOv(id){document.getElementById(id).classList.remove('show')}
 // Whole-column pastes from Excel bring 150,000+ empty rows (just tabs) with
 // them - far more than the browser will store - so blank rows and the header
 // are dropped before anything is kept. Luke, 6 Nov 2026: the first real paste
 // could not be published for this reason.
-const compactRaw=raw=>raw.replace(/\r/g,'').split('\n').filter(l=>l.replace(/\t/g,'').trim()&&!/^RowType\t/.test(l)).join('\n');
+const compactRaw=raw=>raw.replace(/\r/g,'').split('\n').filter(l=>/[^\t\s]/.test(l)&&!/^RowType\t/.test(l)).join('\n');
+// v2.17: the paste is caught before it reaches the textarea. A whole-column selection from Excel (A:AD) is a million
+// rows of tabs; putting that into a textarea froze Chrome ("Page Unresponsive", 30 Nov 2026). Blank rows are dropped
+// straight from the clipboard, the compacted text is kept in PASTE_BUF and only a short preview is shown.
+let PASTE_BUF='';
+function takePaste(e){
+  const cd=e.clipboardData||window.clipboardData;if(!cd)return;   // no clipboard access: let the browser paste as before
+  const txt=cd.getData('text/plain');if(!txt)return;
+  e.preventDefault();
+  const ta=document.getElementById('pasteTa'),m=document.getElementById('pasteMsg'),pv=document.getElementById('pastePrev');
+  const raw=compactRaw(txt);PASTE_BUF=raw;
+  const rows=raw?raw.split('\n').length:0;const dropped=Math.max(0,txt.split('\n').length-rows);
+  ta.value='';ta.placeholder=rows?rows.toLocaleString('en-GB')+' rows ready – press Load data (or paste again to replace)':'Paste here…';
+  pv.style.display=rows?'':'none';pv.textContent=raw.split('\n',8).join('\n')+(rows>8?'\n… '+(rows-8).toLocaleString('en-GB')+' more rows':'');
+  m.className='msg '+(rows?'ok':'bad');m.textContent=rows?rows.toLocaleString('en-GB')+' rows received'+(dropped?', '+dropped.toLocaleString('en-GB')+' blank rows dropped':'')+'.':'Nothing but blank rows in the paste.';
+}
 function loadPaste(){
-  const raw=compactRaw(document.getElementById('pasteTa').value);const r=parseRaw(raw);const m=document.getElementById('pasteMsg');
+  const raw=PASTE_BUF||compactRaw(document.getElementById('pasteTa').value);const r=parseRaw(raw);const m=document.getElementById('pasteMsg');
   if(!r.so.length&&!r.stk.length){m.className='msg bad';m.textContent='No rows recognised – paste columns A to AD from the query.';return}
   const ts=new Date().toISOString();
   let kept=true;
