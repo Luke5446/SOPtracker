@@ -121,6 +121,14 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.19 (1 Dec 2026) – OH web orders with a name embroidery (customer ref
+  `OHEMB-…`) showed as plain stock orders. Their free text line reads
+  "Beth Worrall - Right Chest As Worn - Evening News Font In Burgundy", with
+  none of the logo / name / text words the free-text test looked for, so the
+  garment was never badged EMB and the order sat on Can ship in full today
+  even with the No EMB toggle ticked. The free-text test now also takes
+  placement and font words (as worn, chest, sleeve, bib, font, script), and an
+  `OHEMB-` customer ref marks the order as embroidery on its own.
 - v2.18 (1 Dec 2026) – **No EMB / transfer, no stock clash** toggle on the Can
   ship in full today tile. Ticked, the list and its CSV leave out orders with
   embroidery or a transfer still to do and orders with a contested line (stock
