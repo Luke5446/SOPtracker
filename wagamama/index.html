@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Wagamama code switch</title>
+<!-- Changelog: 2026-12-01 v2.8 - transfers never cross styles: stock from another style (e.g. SX750 against a 012 line) is a Switch in Sage only, because the styles are priced differently; Transfer stock is kept for a size up/down within the same style. The write-off export refuses a cross-style row. Free-issue size steps now always target the same style as the stock used. -->
 <!-- Changelog: 2026-11-27 v2.7 - Can ship in full: click an order to drill down into its open lines (code, description, ordered / despatched / to go, status). -->
 <!-- Changelog: 2026-11-25 v2.6 - reversed transfers survive a new paste/publish (they were deleted with the day's cleared decisions, so the next publish dropped them). -->
 <!-- Changelog: 2026-11-25 v2.5 - reversed transfers: published history entries marked cleared/reversed clear on every PC and stay in the publish; seven 009XS689 transfers of 23 Nov reversed in data.json. -->
@@ -167,7 +168,7 @@ input.find{border:1px solid var(--line);border-radius:6px;padding:8px 11px;font-
   <div class="note">A line is <b>short</b> when the stock on the code ordered, shared out to the oldest promised date first, does not cover it.
     The suggestion is the code in the same colour and sleeve length with the most free stock: same size first, then a size up or down.
     <b>Switch in Sage</b> = amend the order line to the other code (goes on the Switch list). <b>Transfer stock</b> = move the garments onto the ordered code instead,
-    with a Sage write-off and add-stock file (goes on the Stock transfer files tab). Once a line is ticked off as changed in Sage or its transfer is imported it leaves this list and sits in the history on the Switch / Stock transfer tabs. Switches not yet done are cleared by the next publish; done switches and all transfers are kept. Codes not on IT's current list are flagged <span class="badge amber">old code</span>.</div>
+    with a Sage write-off and add-stock file (goes on the Stock transfer files tab). A transfer is only offered for a size up/down <b>within the same style</b>: stock from another style (e.g. SX750 against a 012 line) is priced differently, so it must be a Switch in Sage. Once a line is ticked off as changed in Sage or its transfer is imported it leaves this list and sits in the history on the Switch / Stock transfer tabs. Switches not yet done are cleared by the next publish; done switches and all transfers are kept. Codes not on IT's current list are flagged <span class="badge amber">old code</span>.</div>
   <div class="card"><div class="tw"><table id="actTable"><thead><tr>
     <th>Order / line</th><th>Code ordered</th><th class="num">Need</th><th>Stock on code</th><th>Suggested cover</th><th class="acts">Decide</th></tr></thead><tbody></tbody></table></div></div>
 </section>
@@ -255,7 +256,7 @@ input.find{border:1px solid var(--line);border-radius:6px;padding:8px 11px;font-
 
 <script>
 /* ============================ constants ============================ */
-const VER='2.7';
+const VER='2.8';
 const IS_EDITOR=/[?&]edit\b/.test(location.search);
 const SOP_DATA='../data.json';                 // Order tracker feed, same GitHub Pages origin
 const OWN_DATA='data.json';                    // optional published paste from wagamama_live.sql
@@ -363,6 +364,8 @@ function build(){
       l.cands=cands.map(s=>s.code);
     }
   });
+  // A pick from another style is a Sage switch only (different price): a transfer may only move stock within one style.
+  lines.forEach(l=>l.picks.forEach(p=>{p.xstyle=styleOf(p.code)!==styleOf(p.to||l.s.code)}));
   lines.forEach(l=>{l.short=Math.max(0,l.short);l.kind=l.short<=0&&l.picks.length===0?'ok':l.picks.length&&l.picks.every(p=>!p.sizeDiff)?'alt':l.picks.length?'size':'none';
     if(l.need>l.own&&l.short>0&&l.picks.length)l.kind='part';l.oldCode=!l.s.active});
   // Actioned lines (switch ticked off, transfer imported) move to the history lists and leave Needs action.
@@ -391,10 +394,11 @@ function renderShip(){const q=(document.getElementById('shipFind').value||'').tr
   const rows=M.shipFull.filter(o=>!q||soNo(o.doc).includes(q)||(o.codes||[]).some(c=>c.toLowerCase().includes(q)))
     .sort((a,b)=>{const x=a[SHIP.by]||'9',y=b[SHIP.by]||'9';return (x<y?-1:x>y?1:0)*(SHIP.asc?1:-1)});
   document.querySelector('#shipTable tbody').innerHTML=rows.length?rows.map(o=>{const open=SHIP.open===o.doc;return '<tr class="shiprow'+(open?' open':'')+'" onclick="shipOpen(\''+esc(o.doc)+'\')"><td><span class="caret">'+(open?'\u25BE':'\u25B8')+'</span> <b>'+esc(soNo(o.doc))+'</b>'+(o.hold?' <span class="badge amber">On hold</span>':'')+'</td><td>'+esc(o.cust)+'<div class="desc">'+esc(o.ref)+'</div></td><td class="'+(o.date&&o.date<todayISO()?'late':'')+'">'+ukDate(o.date)+'</td><td>'+ukDate(o.ordered)+'</td><td class="num">'+o.lines+'</td></tr>'+(open?'<tr class="shipdetail"><td colspan="5">'+orderLines(o)+'</td></tr>':'')}).join(''):'<tr><td colspan="5" class="empty">'+(M.shipFull.length?'No order matches.':'No order can ship in full on this data.')+'</td></tr>'}
-// Chargeable code in the ordered size for a free-issue line: same style as the stock being used if Sage has it, else an active chargeable code of that size in the family, else the constructed code (not yet in Sage).
+// Chargeable code in the ordered size for a free-issue line.
 const SIZE_SUFFIX={XXS:'XXS',XS:'XS',S:'SS',M:'MM',L:'LL',XL:'XL',XXL:'XXL','3XL':'3XL'};
-function chargeTarget(l,s,stk,fam){const want='WAGTS'+s.p.style+(SIZE_SUFFIX[l.p.size]||l.p.size)+s.p.col;if(stk[want])return want;
-  const alt=fam.filter(x=>x.p.size===l.p.size&&!(SET.freeIssue||[]).includes(x.p.style)).sort((a,b)=>(b.active?1:0)-(a.active?1:0)||b.avail-a.avail)[0];return alt?alt.code:want}
+// Always the same style as the stock being used (styles are priced differently), even if Sage does not have that code yet.
+function chargeTarget(l,s,stk,fam){return 'WAGTS'+s.p.style+(SIZE_SUFFIX[l.p.size]||l.p.size)+s.p.col}
+function styleOf(code){const st=M.stk&&M.stk[code];const p=(st&&st.p)||parseCode(code,st&&st.desc);return p?p.style:code}
 function orderSummary(doc){const o=M.orders&&M.orders[doc];if(!o)return '';const part=o.ready>0&&o.short>0;
   return '<span class="osum">'+o.lines+' line'+(o.lines===1?'':'s')+': <span class="badge green">'+o.ready+' in stock</span> <span class="badge '+(o.short?'red':'')+'">'+o.short+' short</span>'+(o.prod?' <span class="badge amber">'+o.prod+' in production</span>':'')+(part?' <span class="badge blue">part ship?</span>':'')+'</span>'}
 
@@ -446,13 +450,13 @@ function coverCell(l){
   let h='';
   if(l.dec){const d=l.dec;h+='<span class="badge '+(d.type==='switch'?'gold':d.type==='transfer'?'green':'')+'">'+(d.type==='switch'?'Switch in Sage':d.type==='transfer'?(d.to?'Switch to '+esc(d.to)+' + transfer':'Stock transfer'):'Leave as is')+(d.done?' · Sage done':'')+(d.imported?' · imported':'')+'</span> ';
     (d.picks||[]).forEach(p=>{h+='<span class="pick alt"><span class="code">'+esc(p.code)+'</span> × '+p.qty+'</span>'});if(d.note)h+='<div class="desc">'+esc(d.note)+'</div>';return h}
-  l.picks.forEach(p=>{const s=M.stk[p.code];h+='<span class="pick alt" title="'+esc(s?s.desc:'')+'"><span class="code">'+esc(p.code)+'</span> × '+p.qty+(p.sizeDiff?' <span class="badge amber">'+(p.sizeDiff>0?'size up':'size down')+' ('+(s&&s.p?s.p.size:'')+')</span>':' <span class="badge green">same size</span>')+(s&&!s.active?' <span class="badge amber">old</span>':'')+(p.to?'<div class="desc">free-issue line: switch Sage line to <span class="code">'+esc(p.to)+'</span>'+(M.stk[p.to]?'':' <span class="badge red">not in Sage</span>')+' and transfer into it</div>':'')+'</span>'});
+  l.picks.forEach(p=>{const s=M.stk[p.code];h+='<span class="pick alt" title="'+esc(s?s.desc:'')+'"><span class="code">'+esc(p.code)+'</span> × '+p.qty+(p.sizeDiff?' <span class="badge amber">'+(p.sizeDiff>0?'size up':'size down')+' ('+(s&&s.p?s.p.size:'')+')</span>':' <span class="badge green">same size</span>')+(s&&!s.active?' <span class="badge amber">old</span>':'')+(p.xstyle&&!p.to?' <span class="badge gold" title="Different style, priced differently: amend the order line, never transfer">other style: switch only</span>':'')+(p.to?'<div class="desc">free-issue line: switch Sage line to <span class="code">'+esc(p.to)+'</span>'+(M.stk[p.to]?'':' <span class="badge red">not in Sage</span>')+' and transfer into it</div>':'')+'</span>'});
   if(l.short>0){const s=l.s;h+='<span class="pick none">'+l.short+' not in stock'+(s.poOut?' · '+s.poOut+' on PO'+(s.poFirst?' due '+ukDate(s.poFirst):''):'')+'</span>'}
   return h;
 }
 function actionBtns(l){if(l.dec)return '<button class="btn btn-o btn-sm" onclick="undoDecision(\''+esc(l.r.key)+'\')">Undo</button>';
-  const can=l.picks.length>0, combo=l.picks.some(p=>p.to);
-  return (combo?'<button class="btn btn-g btn-sm edit-only" onclick="decide(\''+esc(l.r.key)+'\',\'transfer\')" title="Amend the Sage line to the chargeable code in the ordered size, then write off the size up/down and add stock to that code">Switch + transfer</button>':can?'<button class="btn btn-p btn-sm" onclick="decide(\''+esc(l.r.key)+'\',\'switch\')" title="Amend the order line in Sage to the suggested code">Switch in Sage</button><button class="btn btn-g btn-sm edit-only" onclick="decide(\''+esc(l.r.key)+'\',\'transfer\')" title="Move the garments onto the ordered code with a write-off and add-stock file">Transfer stock</button>':'')+
+  const can=l.picks.length>0, combo=l.picks.some(p=>p.to), cross=l.picks.some(p=>p.xstyle);
+  return (combo?'<button class="btn btn-g btn-sm edit-only" onclick="decide(\''+esc(l.r.key)+'\',\'transfer\')" title="Amend the Sage line to the chargeable code in the ordered size, then write off the size up/down and add stock to that code">Switch + transfer</button>':can?'<button class="btn btn-p btn-sm" onclick="decide(\''+esc(l.r.key)+'\',\'switch\')" title="Amend the order line in Sage to the suggested code">Switch in Sage</button>'+(cross?'':'<button class="btn btn-g btn-sm edit-only" onclick="decide(\''+esc(l.r.key)+'\',\'transfer\')" title="Move the garments onto the ordered code with a write-off and add-stock file (same style only)">Transfer stock</button>'):'')+
     '<button class="btn btn-o btn-sm" onclick="decide(\''+esc(l.r.key)+'\',\'pick\')" title="Choose a different code or quantity">Choose…</button><button class="btn btn-o btn-sm" onclick="decide(\''+esc(l.r.key)+'\',\'leave\')">Leave</button>';
 }
 
@@ -466,10 +470,12 @@ function decide(key,type){const l=lineByKey(key);if(!l)return;let picks=l.picks.
     const pickS=/^\d+$/.test(a.trim())?fam[parseInt(a,10)-1]:M.stk[a.trim().toUpperCase()];if(!pickS){alert('Code not recognised.');return}
     const q=prompt('Quantity from '+pickS.code+' (free '+pickS.avail+')',Math.min(l.need-l.own,Math.max(pickS.avail,0))||l.need);if(q==null)return;
     picks=[{code:pickS.code,qty:Math.max(1,Math.round(n(q)))}];
-    type=IS_EDITOR&&!confirm('OK = Switch in Sage (amend the order to '+pickS.code+').\nCancel = Transfer stock (write off '+pickS.code+', add stock to '+l.s.code+').')?'transfer':'switch';
+    if(styleOf(pickS.code)!==styleOf(l.s.code)){alert(pickS.code+' is a different style to '+l.s.code+' and is priced differently, so this will be a Switch in Sage (amend the order line), not a stock transfer.');type='switch'}
+    else type=IS_EDITOR&&!confirm('OK = Switch in Sage (amend the order to '+pickS.code+').\nCancel = Transfer stock (write off '+pickS.code+', add stock to '+l.s.code+').')?'transfer':'switch';
   }
   if(type==='leave')picks=[];
   const to=type==='transfer'?(picks.find(p=>p.to)||{}).to:undefined;picks=picks.map(p=>({code:p.code,qty:p.qty}));
+  if(type==='transfer'&&picks.some(p=>styleOf(p.code)!==styleOf(p.to||l.s.code))){alert('Not transferred: '+picks.filter(p=>styleOf(p.code)!==styleOf(p.to||l.s.code)).map(p=>p.code).join(', ')+' is a different style to the order line and is priced differently. Use Switch in Sage so the order line is amended to that code.');return}
   if(type==='switch'&&l.picks.some(p=>p.to)){alert('This is a free-issue line with no free-issue stock: use Switch + transfer (editor) so the line moves to the chargeable code.');return}
   DEC[key]={type,picks,when:new Date().toISOString(),doc:l.r.doc,seq:l.r.seq,cust:l.r.cust,from:l.s.code,need:l.need,promised:l.r.date||''};if(to)DEC[key].to=to;
   saveDecisions();rebuild();
@@ -516,6 +522,8 @@ function overStock(todo){const tot={};todo.forEach(d=>(d.picks||[]).forEach(p=>{
 function csv(rows){return rows.map(r=>r.map(v=>{v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n')+'\r\n'}
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function exportTransfers(which){const todo=transferRows();if(!todo.length){alert('Nothing waiting to import.');return}
+  const cross=[];todo.forEach(d=>(d.picks||[]).forEach(p=>{if(styleOf(p.code)!==styleOf(d.to||d.from))cross.push(soNo(d.doc)+': '+p.code+' into '+(d.to||d.from))}));
+  if(cross.length){alert('Not exported: a transfer may not move stock between styles (they are priced differently). Undo these and use Switch in Sage instead.\n\n'+cross.join('\n'));return}
   const over=overStock(todo);if(over.length){alert('Not exported: this batch would write off more than Sage holds.\n\n'+over.join('\n')+'\n\nUndo or re-choose those lines, or paste fresh Sage data first.');return}
   const date=ukDate(todayISO()), stamp=todayISO();let rows;
   if(which==='off'){rows=[['StockCode','Location','Bin','Qty','Reference1','Reference2','ActivityDate','WriteOffCat']];
