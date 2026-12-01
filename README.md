@@ -121,6 +121,12 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.18 (1 Dec 2026) – **No EMB / transfer, no stock clash** toggle on the Can
+  ship in full today tile. Ticked, the list and its CSV leave out orders with
+  embroidery or a transfer still to do and orders with a contested line (stock
+  held only because the order is older than another live order that goes
+  short), so the warehouse can pick what is left without taking stock from
+  anyone. The badge on the toggle shows the count. Stored data unchanged.
 - v2.17 (30 Nov 2026) – **Paste no longer freezes the page.** The paste is
   caught on the clipboard event, blank rows (a whole-column Excel selection
   brings a million rows of tabs) are dropped there, and only an 8-row preview
