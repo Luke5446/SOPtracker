@@ -121,6 +121,21 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.20 (1 Dec 2026) – **warehouse pick list** from the Can ship in full
+  today list: a tick box per order (and one in the header to tick every
+  order shown), then **Print pick list** prints one tidy Sage-style picking
+  document per ticked order: company, service (NextDay etc. when an order
+  analysis code or note names one), dispatch date, invoice account, delivery
+  address and contact, account ref / SO / order date / customer order / due
+  date / created by, then the lines with the bin (from BinFinder's
+  `stock.csv`, read on page open), stock ID, description, ordered, to pick
+  and a tick, with the order's comment and free text lines in sequence, and
+  a signature strip. The query gains a fifth row type, **DEL** (one per live
+  order, the delivery address pipe-packed in column E, both companies);
+  the A–AD layout is unchanged, older pastes load with the address line
+  blank on the print, and POtracker skips the row. Refresh the Excel query
+  after merging. Reference copies of Sage's own OH pick lists are in the
+  project files under `wms/templates/`.
 - v2.19 (1 Dec 2026) – OH web orders with a name embroidery (customer ref
   `OHEMB-…`) showed as plain stock orders. Their free text line reads
   "Beth Worrall - Right Chest As Worn - Evening News Font In Burgundy", with
