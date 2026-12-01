@@ -90,6 +90,18 @@
                         raised in Sage), yyyy-mm-dd
      AD EnteredBy       SO/PO: DocumentCreatedBy, the Sage login that raised it
 
+   DEL rows (v2.20, for the warehouse pick list): one per live order, both
+   companies. A = DEL, B = company, C = key, F = SO number, AB = status, and
+   E holds the delivery address as ONE pipe-separated field:
+     PostalName|Address1|Address2|Address3|Address4|City|County|PostCode|
+     Country|Contact|Telephone|Email|AnalysisCode1|AnalysisCode2|
+     AnalysisCode3|AnalysisCode4|AnalysisCode5
+   (analysis codes are the order header's; one of them should carry the
+   web service such as NextDay - the app's Settings say which). Every other
+   column is blank. POtracker and older tracker versions skip the row.
+   If Sage refuses a column name here (error 207 / 208), run
+   /mnt/project-files/wms/wms_address_check.sql to find the right name.
+
    MADE IN HOUSE: the tracker's test is an exact match on Manufacturer
    (Tibard, Oliver Harvey, Clockwork, Clockwork Clothing, Clockwork Giant
    Clothing - editable in its Settings), OR the code is on the production
@@ -168,6 +180,10 @@ DECLARE @txt TABLE (
     Company nvarchar(20) COLLATE DATABASE_DEFAULT, RowKey nvarchar(60) COLLATE DATABASE_DEFAULT,
     Description nvarchar(max) COLLATE DATABASE_DEFAULT, DocNo nvarchar(40) COLLATE DATABASE_DEFAULT,
     LineSeq int, Qty1 decimal(18,2), Qty2 decimal(18,2), Qty3 decimal(18,2),
+    DocStatusID nvarchar(10) COLLATE DATABASE_DEFAULT);
+DECLARE @del TABLE (
+    Company nvarchar(20) COLLATE DATABASE_DEFAULT, RowKey nvarchar(60) COLLATE DATABASE_DEFAULT,
+    Description nvarchar(max) COLLATE DATABASE_DEFAULT, DocNo nvarchar(40) COLLATE DATABASE_DEFAULT,
     DocStatusID nvarchar(10) COLLATE DATABASE_DEFAULT);
 DECLARE @codes0 TABLE (Company nvarchar(20) COLLATE DATABASE_DEFAULT, ProductCode nvarchar(60) COLLATE DATABASE_DEFAULT,
                        PRIMARY KEY (Company, ProductCode));
@@ -381,6 +397,54 @@ WHERE
     AND sor.DocumentStatusID IN (0,1)
     AND sorl.LineTypeID      = 1
     AND LTRIM(RTRIM(ISNULL(sorl.ItemDescription,''))) <> ''
+OPTION (RECOMPILE);
+
+
+/* ------------------------------------------------------------------------
+   2d. DEL rows (v2.20): the delivery address on each live order, both
+   companies, packed into one field for the warehouse pick list. Sage keeps
+   the order's delivery address in SOPDocDelAddress (one row per order).
+   ------------------------------------------------------------------------ */
+INSERT INTO @del (Company, RowKey, Description, DocNo, DocStatusID)
+SELECT
+    'TIBARD',
+    'TIB-DEL-' + CAST(sor.SOPOrderReturnID AS varchar(20)),
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(
+        ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
+        ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
+        ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.Telephone,'') + '|' + ISNULL(da.Email,'') + '|' +
+        ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
+        ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
+        CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    sor.DocumentNo,
+    CAST(sor.DocumentStatusID AS varchar(10))
+FROM        S200_LIVE.dbo.SOPOrderReturn   sor
+LEFT  JOIN  S200_LIVE.dbo.SOPDocDelAddress da ON da.SOPOrderReturnID = sor.SOPOrderReturnID
+WHERE
+        sor.DocumentTypeID   = 0
+    AND sor.DocumentStatusID IN (0,1)
+
+UNION ALL
+
+SELECT
+    'OLIVER HARVEY',
+    'OH-DEL-' + CAST(sor.SOPOrderReturnID AS varchar(20)),
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(
+        ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
+        ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
+        ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.Telephone,'') + '|' + ISNULL(da.Email,'') + '|' +
+        ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
+        ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
+        CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    sor.DocumentNo,
+    CAST(sor.DocumentStatusID AS varchar(10))
+FROM        OliverHarveyLive.dbo.SOPOrderReturn   sor
+LEFT  JOIN  OliverHarveyLive.dbo.SOPDocDelAddress da ON da.SOPOrderReturnID = sor.SOPOrderReturnID
+WHERE
+        sor.DocumentTypeID   = 0
+    AND sor.DocumentStatusID IN (0,1)
 OPTION (RECOMPILE);
 
 /* ------------------------------------------------------------------------
@@ -662,6 +726,13 @@ FROM (
            '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy
     FROM   @txt
     UNION ALL
+    SELECT 'DEL', Company, RowKey, '' AS ProductCode, Description, DocNo, 0 AS LineSeq,
+           '' AS AccountNo, '' AS AccountName, '' AS Reference, '' AS DateISO,
+           CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)),
+           '' AS FulfilMethodID, '' AS LinkID, '' AS B2BCount, '' AS Intercompany,
+           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy
+    FROM   @del
+    UNION ALL
     SELECT 'PO', Company, RowKey, ProductCode, Description, DocNo, LineSeq,
            AccountNo, AccountName, Reference, DateISO, Qty1, Qty2, Qty3, Qty4,
            FulfilMethodID, LinkID, B2BCount, Intercompany,
@@ -675,6 +746,6 @@ FROM (
            BOMItemTypeID, LeadTime, LeadTimeUnitID, MOQ, '' AS DocStatusID, '' AS OrderDate, '' AS EnteredBy
     FROM   @stk
 ) allrows
-ORDER BY CASE RowType WHEN 'SO' THEN 1 WHEN 'CMT' THEN 2 WHEN 'TXT' THEN 2 WHEN 'PO' THEN 3 ELSE 4 END,
+ORDER BY CASE RowType WHEN 'SO' THEN 1 WHEN 'CMT' THEN 2 WHEN 'TXT' THEN 2 WHEN 'DEL' THEN 2 WHEN 'PO' THEN 3 ELSE 4 END,
          Company, ProductCode, DocNo, LineSeq
 OPTION (RECOMPILE);

@@ -161,7 +161,36 @@ textarea{width:100%;min-height:150px;font-size:11px;font-family:Consolas,monospa
   td,th{padding:7px 7px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-@media print{header .btn,nav.tabs,.filters,.find,.viewer-banner{display:none!important}}
+@media print{header .btn,nav.tabs,.filters,.find,.viewer-banner{display:none!important}body.picking{background:#fff}.pk{padding:0;max-width:none}}
+/* v2.20: warehouse pick list print – one page per ticked order on the Can ship list */
+#pickPrint{display:none}
+body.picking>*:not(#pickPrint){display:none!important}
+body.picking #pickPrint{display:block;background:#fff;color:#000}
+.pk{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;padding:8mm 10mm;page-break-after:always;max-width:210mm;margin:0 auto;background:#fff}
+.pk:last-child{page-break-after:auto}
+.pk .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}
+.pk .top h1{font-size:18px;margin:0;letter-spacing:.5px}
+.pk .top .co{font-size:15px;font-weight:700}
+.pk .svc{font-size:13px;font-weight:700;margin-top:3px}
+.pk .svc.nd{border:2px solid #000;display:inline-block;padding:2px 8px}
+.pk .grid{display:grid;grid-template-columns:1.1fr 1.3fr 1.5fr;gap:8px;margin-bottom:10px}
+.pk .blk{border:1px solid #000;padding:6px 8px;min-height:120px}
+.pk .blk h4{font-size:9px;letter-spacing:.6px;margin:0 0 4px;color:#333;text-transform:uppercase;border-bottom:1px solid #999;padding-bottom:2px}
+.pk .blk div{line-height:1.45}
+.pk .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;line-height:1.5}
+.pk .kv b{font-size:9px;text-transform:uppercase;color:#333;letter-spacing:.4px;padding-top:2px}
+.pk .kv .big{font-size:14px;font-weight:700}
+.pk table{width:100%;border-collapse:collapse;margin-top:4px}
+.pk th{font-size:9px;text-transform:uppercase;letter-spacing:.5px;text-align:left;border-bottom:2px solid #000;padding:4px 5px;background:#f0f0f0}
+.pk td{padding:6px 5px;border-bottom:1px solid #bbb;vertical-align:top}
+.pk td.n,.pk th.n{text-align:right}
+.pk td.qty{font-size:14px;font-weight:700;text-align:right}
+.pk .bin{font-family:Consolas,'Courier New',monospace;font-size:12px;font-weight:700}
+.pk .cmt td{background:#fafafa;font-style:italic;border-bottom:1px solid #bbb}
+.pk .tk{display:inline-block;width:13px;height:13px;border:1px solid #000}
+.pk .foot{display:flex;justify-content:space-between;margin-top:14px;font-size:10px;color:#333}
+.pk .sign{margin-top:16px;display:flex;gap:30px;font-size:10px}
+.pk .sign span{border-top:1px solid #000;padding-top:3px;min-width:150px}
 label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;color:var(--txt)}label.shipClean input{accent-color:#2e7d32;width:15px;height:15px;margin:0}label.shipClean b{background:#2e7d32;color:#fff;border-radius:10px;padding:0 7px;font-size:11px}
 </style>
 </head>
@@ -331,7 +360,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.19';
+const APP_VER='2.20';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -346,7 +375,7 @@ let ORD_IDX=new Map();         // co|doc -> order
 let LINES=[];                  // every SO line
 let POOLS=new Map();           // pool key -> allocation detail
 let JUMPS=[];                  // orders that could be completed by borrowing stock held for a waiting order
-let UI={tab:'find',co:'',q:'',find:'',open:null,openLine:{},sort:{},tile:'',back:null,shipClean:false};   // v2.18: shipClean = Can ship tile shows only orders with no EMB / transfer and no contested stock
+let UI={tab:'find',co:'',q:'',find:'',open:null,openLine:{},sort:{},tile:'',back:null,shipClean:false,pick:new Set()};   // v2.20: pick = orders ticked on the Can ship list for the pick list print   // v2.18: shipClean = Can ship tile shows only orders with no EMB / transfer and no contested stock
 const IS_EDITOR=/[?&]edit\b/.test(window.location.search);
 
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -381,12 +410,14 @@ function nextWorkDay(d,n){let x=new Date(d);n=n||1;while(n>0){x=addDays(x,1);if(
 
 /* ── parse the paste ───────────────────────────────────────────────────── */
 function parseRaw(txt){
-  const so=[],po=[],stk=[],cmt=[],txts=[];let bad=0;
+  const so=[],po=[],stk=[],cmt=[],txts=[],dels=[];let bad=0;
   txt.replace(/\r/g,'').split('\n').forEach(line=>{
     if(!line.trim())return;
     const c=line.split('\t').map(x=>{x=x.trim();if(x.length>1&&x[0]==='"'&&x[x.length-1]==='"')x=x.slice(1,-1).replace(/""/g,'"');return x.trim()});
     if(c[0]==='RowType')return;
-    if(!/^(SO|CMT|TXT|PO|STK)$/.test(c[0])||c.length<20){bad++;return}
+    if(!/^(SO|CMT|TXT|DEL|PO|STK)$/.test(c[0])||c.length<20){bad++;return}
+    // v2.20: DEL = the order's delivery address, pipe-packed in column E (see ordertracker_live.sql)
+    if(c[0]==='DEL'){if(c[4])dels.push({co:c[1],doc:c[5],packed:c[4]});return}
     // v2.8: CMT = a comment line typed on the Sage order (text in column E); shown under the lines on the order card
     if(c[0]==='CMT'){if(c[4])cmt.push({key:c[2],co:c[1],doc:c[5],seq:num(c[6]),text:c[4]});return}
     // v2.13: TXT = a free text line on the Sage order (web "personalisation ... logo" lines, typed embroidery / transfer notes); tied to the product line before it
@@ -400,7 +431,7 @@ function parseRaw(txt){
       inStock:num(c[11]),alloc:num(c[12]),free:num(c[13]),onPO:num(c[14]),fulfil:c[15],b2bHist:num(c[17]),
       mfr:c[19],stockHeld:c[20]==='Yes',web:c[21]==='Yes',grp:c[22],bom:c[23],lead:c[24]===''?null:num(c[24]),leadUnit:c[25],moq:num(c[26]),missing:c[4]==='CODE NOT IN STOCK FILE'});
   });
-  return {so,po,stk,cmt,txt:txts,bad};
+  return {so,po,stk,cmt,txt:txts,del:dels,bad};
 }
 
 /* ── the other apps' published data ────────────────────────────────────── */
@@ -468,6 +499,13 @@ function saveNps(){
 // v2.14: re-read the production planner and stock planner feeds; force=true always, otherwise only when the last read is over 5 minutes old
 let FEEDS_AT=0;
 function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP()}
+// v2.20: bin locations for the pick list, from BinFinder's stock.csv (Code, Name, Stock Location Home); read once per page open
+const BIN_URL='https://luke5446.github.io/Binfinder/stock.csv';let BINS=new Map(),BINS_ERR='';
+function fetchBins(){fetch(BIN_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(t=>{
+  const rows=t.replace(/\r/g,'').split('\n').map(l=>l.split(',').map(x=>x.replace(/^"|"$/g,'').trim()));const h=rows.shift()||[];
+  const ci=h.findIndex(x=>/^code$/i.test(x)),bi=h.findIndex(x=>/location/i.test(x));if(ci<0||bi<0)throw new Error('columns not found');
+  BINS=new Map();rows.forEach(r=>{if(r[ci])BINS.set(r[ci].toUpperCase(),r[bi]||'')});BINS_ERR=''}).catch(e=>{BINS_ERR=e.message||'not read'})}
+const binOf=code=>BINS.get(String(code||'').toUpperCase())||'';
 function fetchPP(){
   fetch(PP_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(s=>{
     const codes=new Set(),rows=new Map();
@@ -595,6 +633,10 @@ function build(){
   ORDERS.forEach(o=>o.texts=[]);
   (DATA.txt||[]).forEach(x=>{const o=ORD_IDX.get(x.co+'|'+soNo(x.doc));if(o)o.texts.push(x)});
   ORDERS.forEach(o=>{o.texts.sort((a,b)=>a.seq-b.seq);tagEmbLines(o)});
+  // v2.20: delivery address per order from the DEL rows
+  ORDERS.forEach(o=>o.del=null);
+  (DATA.del||[]).forEach(d=>{const o=ORD_IDX.get(d.co+'|'+soNo(d.doc));if(!o)return;const f=d.packed.split('|').map(x=>x.trim());
+    o.del={name:f[0]||'',lines:[f[1],f[2],f[3],f[4]].filter(Boolean),city:f[5]||'',county:f[6]||'',postcode:f[7]||'',country:f[8]||'',contact:f[9]||'',tel:f[10]||'',email:f[11]||'',ac:[f[12],f[13],f[14],f[15],f[16]].map(x=>x||'')}});
 
   // ── pools: who gets the stock, works orders, containers and POs ──
   const poolKey=ln=>(ln.made&&SET.share?'ALL':ln.co)+'|'+ln.base;
@@ -824,6 +866,45 @@ const riskOrders=()=>liveOrders().filter(o=>o.status==='late'||o.status==='risk'
 const shipNow=()=>liveOrders().filter(o=>o.shipToday);      // v2.12: can ship in full today
 const shipClean=()=>shipNow().filter(o=>!o.emb&&!o.contested);   // v2.18: ...and no EMB / transfer to do, no stock contested with another live order
 const shipList=()=>UI.shipClean?shipClean():shipNow();           // v2.18: what the Can ship tile and its CSV show
+
+// ── v2.20: warehouse pick list – tick orders on the Can ship list, print one Sage-style picking document per order ──
+function pickTick(k,on){if(on)UI.pick.add(k);else UI.pick.delete(k);render()}
+function pickAll(on){UI.pick=new Set();if(on)sortBy(shipList(),'ship',{k:'prom',d:'a'}).forEach(o=>UI.pick.add(o.key));render()}
+const dmy=s=>{const d=pd(s);return d?('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear():''};
+// the delivery service: an order analysis code or free text that names one (NextDay, Standard, Saturday...), else blank
+function pickService(o){const pool=((o.del&&o.del.ac.join(' '))+' '+(o.texts||[]).map(t=>t.text).join(' ')+' '+(o.notes||[]).map(n=>n.text).join(' ')+' '+(o.ref||''));
+  const m=/next\s*-?\s*day|nextday|pre\s*-?\s*(10|12)|saturday|sunday|24\s*hr|express/i.exec(pool);if(m)return m[0].replace(/\s+/g,' ').replace(/^\w/,c=>c.toUpperCase());
+  const ac=(o.del&&o.del.ac.find(x=>/standard|economy|48|courier|dpd|royal/i.test(x)))||'';return ac}
+function pickPage(o){
+  const d=o.del,svc=pickService(o),nd=/next|pre|saturday|express|24/i.test(svc);
+  const lines=o.lines.filter(l=>l.out>0);
+  const extras=[].concat((o.texts||[]).map(t=>({seq:t.seq,text:t.text})),(o.notes||[]).map(n=>({seq:n.seq,text:n.text})));
+  const rowsOut=[];let i=0;
+  const printable=lines.map(l=>({seq:l.seq,l})).concat(extras.map(e=>({seq:e.seq,e}))).sort((a,b)=>(a.seq||0)-(b.seq||0));
+  printable.forEach(r=>{if(r.l){const l=r.l;i++;const bin=l.charge?'':binOf(l.code);
+      rowsOut.push(`<tr><td class="n">${i}</td><td class="bin">${esc(bin)}</td><td><b>${esc(l.code)}</b></td><td>${esc(l.desc)}</td><td class="n">${fmt(l.q1)}</td><td class="qty">${fmt(l.out)}</td><td>EACH</td><td>${l.charge?'':'<span class="tk"></span>'}</td></tr>`)}
+    else rowsOut.push(`<tr class="cmt"><td></td><td></td><td></td><td colspan="5">${esc(r.e.text)}</td></tr>`)});
+  const addr=d?[d.name].concat(d.lines,[d.city,d.county,d.postcode,d.country]).filter(Boolean).map(esc).join('<br>'):'<i>Delivery address not in this paste – refresh the Excel query (v2.20 adds DEL rows) and paste again.</i>';
+  const contact=d?[d.contact,d.tel,d.email].filter(Boolean).map(esc).join('<br>'):'';
+  return `<div class="pk">
+    <div class="top"><div><div class="co">${o.co==='TIBARD'?'Tibard Ltd':'Oliver Harvey Ltd'}</div>${svc?'<div class="svc '+(nd?'nd':'')+'">Service: '+esc(svc)+'</div>':''}<div>Dispatch: <b>${dmy(o.promised)||'&nbsp;'}</b></div></div><h1>PICKING DOCUMENT</h1></div>
+    <div class="grid">
+      <div class="blk"><h4>Invoice account</h4><div><b>${esc(o.acctName)}</b><br>${esc(o.acct)}</div></div>
+      <div class="blk"><h4>Delivery address</h4><div>${addr}${contact?'<br><br>'+contact:''}</div></div>
+      <div class="blk"><div class="kv"><b>Account ref</b><div>${esc(o.acct)}</div><b>Sales order</b><div class="big">${esc(o.doc)}</div><b>Order date</b><div>${dmy(o.added)}</div><b>Customer order</b><div><b>${esc(o.ref)}</b></div><b>Due date</b><div>${dmy(o.promised)}</div><b>Created by</b><div>${esc(o.user)}</div>${o.noPart?'<b>Part ship</b><div><b>NO – send complete</b></div>':''}</div></div>
+    </div>
+    <table><thead><tr><th class="n">Item</th><th>Bin</th><th>Stock ID</th><th>Description</th><th class="n">Ordered</th><th class="n">To pick</th><th>Per</th><th>&#10003;</th></tr></thead><tbody>${rowsOut.join('')}</tbody></table>
+    <div class="sign"><span>Picked by</span><span>Time</span><span>Checked by</span><span>Boxes</span></div>
+    <div class="foot"><span>Printed ${new Date().toLocaleString('en-GB')} from the Order tracker</span><span>EORI No GB987702276000</span></div>
+  </div>`;
+}
+function printPick(){
+  const os=sortBy(shipList(),'ship',{k:'prom',d:'a'}).filter(o=>UI.pick.has(o.key));if(!os.length)return;
+  document.getElementById('pickPrint').innerHTML=(BINS.size?'':'<div class="pk" style="page-break-after:auto;padding-bottom:0"><b>Bin locations not read</b> ('+esc(BINS_ERR||'BinFinder stock.csv')+') – the Bin column is blank.</div>')+os.map(pickPage).join('');
+  document.body.classList.add('picking');
+  const done=()=>{document.body.classList.remove('picking');window.removeEventListener('afterprint',done)};window.addEventListener('afterprint',done);
+  setTimeout(()=>{window.print();setTimeout(done,1500)},50);
+}
 const shipBookIn=()=>liveOrders().filter(o=>o.shipBookIn);  // v2.12: can ship once completed works orders are booked in
 const prod10=()=>liveOrders().filter(o=>o.needProd&&o.in10&&o.status!=='hold');   // v2.2 production meeting list
 const emb10=()=>liveOrders().filter(o=>o.emb&&o.in10&&o.status!=='hold');         // v2.2 embroidery meeting list
@@ -1048,9 +1129,10 @@ function th(tab,k,label,cls){const s=UI.sort[tab];const on=s&&s.k===k;return `<t
 function setSort(tab,k){const s=UI.sort[tab];UI.sort[tab]=s&&s.k===k?{k,d:s.d==='a'?'d':'a'}:{k,d:'a'};render()}
 function orderTable(list,tab){
   if(!list.length)return '<div class="empty">Nothing here.</div>';
-  let h=`<div class="tw"><table><thead><tr>${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
+  const tick=tab==='ship';   // v2.20: tick boxes on the Can ship list feed the pick list print
+  let h=`<div class="tw"><table><thead><tr>${tick?'<th title="Tick the orders to pick"><input type="checkbox" onclick="event.stopPropagation();pickAll(this.checked)" '+(list.length&&list.every(o=>UI.pick.has(o.key))?'checked':'')+'></th>':''}${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1117,7 +1199,7 @@ function renderRisk(v){
   let h=`<div class="tiles">${tiles.map(t=>`<div class="tile ${t[1]} ${UI.tile===t[0]?'on':''}" onclick="setTile('${t[0]}')"><b>${t[2]}</b><span>${t[3]}</span></div>`).join('')}</div>`;
   if(UI.tile==='ship'){   // v2.12: orders the warehouse can pick and send complete today
     const clean=shipClean(),rows=sortBy(shipList(),'ship',{k:'prom',d:'a'});   // v2.18: toggle to drop EMB / transfer orders and contested stock
-    h+=`<div class="sec"><h3>Can ship in full today <span class="n">${rows.length}</span><span class="r"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
+    h+=`<div class="sec"><h3>Can ship in full today <span class="n">${rows.length}</span><span class="r"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
     if(shipB.length)h+=`<div class="sec"><h3>Can ship once booked in <span class="n">${shipB.length}</span><span class="r">in stock apart from units made on a completed works order that the warehouse has not booked into Sage yet · <a href="javascript:void(0)" onclick="exportCsv('shipBookIn')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${orderTable(sortBy(shipB,'shipBookIn',{k:'prom',d:'a'}),'shipBookIn')}</div></div>`;
     h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
     v.innerHTML=h;return;
@@ -1232,7 +1314,7 @@ function loadPaste(){
   m.className='msg ok';m.textContent='';
   if(!kept)alert('Loaded '+r.so.length+' sales order lines, but the paste is too big for this browser to keep between sessions.\n\nPublish for team now; the published copy is what everyone (and this PC, next time) will read.');
 }
-function applyRaw(raw,ts,pubAt){RAW=raw||'';const r=parseRaw(raw);DATA={so:r.so,po:r.po,stk:r.stk,cmt:r.cmt,txt:r.txt,ts:ts||null,bad:r.bad,pubAt:pubAt||null};build();render()}
+function applyRaw(raw,ts,pubAt){RAW=raw||'';const r=parseRaw(raw);DATA={so:r.so,po:r.po,stk:r.stk,cmt:r.cmt,txt:r.txt,del:r.del,ts:ts||null,bad:r.bad,pubAt:pubAt||null};build();render()}
 function openSettings(){
   document.getElementById('sMade').value=SET.made.join('\n');document.getElementById('sGroups').value=SET.groups.join(', ');
   document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;
@@ -1445,7 +1527,7 @@ function readHash(){const m=/[#&]so=([^&]+)/.exec(location.hash);if(m){UI.find=d
 window.addEventListener('hashchange',()=>{readHash();render()});
 (function init(){
   applyMode();pubRefreshBtn();readHash();
-  refreshFeeds(true);fetchNPS();
+  refreshFeeds(true);fetchNPS();fetchBins();
   // v2.14: the planner feeds were only read when the page opened, so a tab left open all day missed works orders raised
   // since (a line showed "needs a works order" while the planner had one). Re-read when the tab comes back into view
   // (if the last read is over 5 minutes old) and every 15 minutes while it is in view.
@@ -1458,5 +1540,6 @@ window.addEventListener('hashchange',()=>{readHash();render()});
   }else{render();fetchShared(()=>{readHash();render()})}
 })();
 </script>
+<div id="pickPrint"></div>
 </body>
 </html>
