@@ -94,7 +94,7 @@
    companies. A = DEL, B = company, C = key, F = SO number, AB = status, and
    E holds the delivery address as ONE pipe-separated field:
      PostalName|Address1|Address2|Address3|Address4|City|County|PostCode|
-     Country|Contact|(blank)|(blank)|AnalysisCode1|AnalysisCode2|
+     Country|Contact|TelephoneNo|EmailAddress|AnalysisCode1|AnalysisCode2|
      AnalysisCode3|AnalysisCode4|AnalysisCode5
    (analysis codes are the order header's; one of them should carry the
    web service such as NextDay - the app's Settings say which). Every other
@@ -413,7 +413,7 @@ SELECT
         ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
         ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
         ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
-        ISNULL(da.Contact,'') + '|' + '' + '|' + '' + '|' +   /* telephone, email: not on SOPDocDelAddress (checked 2 Dec 2026) */
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.TelephoneNo,'') + '|' + ISNULL(da.EmailAddress,'') + '|' +
         ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
         ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
         CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
@@ -434,7 +434,7 @@ SELECT
         ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
         ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
         ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
-        ISNULL(da.Contact,'') + '|' + '' + '|' + '' + '|' +   /* telephone, email: not on SOPDocDelAddress (checked 2 Dec 2026) */
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.TelephoneNo,'') + '|' + ISNULL(da.EmailAddress,'') + '|' +
         ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
         ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
         CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
