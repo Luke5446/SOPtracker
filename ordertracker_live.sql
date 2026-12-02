@@ -94,10 +94,10 @@
    companies. A = DEL, B = company, C = key, F = SO number, AB = status, and
    E holds the delivery address as ONE pipe-separated field:
      PostalName|Address1|Address2|Address3|Address4|City|County|PostCode|
-     Country|Contact|Telephone|Email|AnalysisCode1|AnalysisCode2|
-     AnalysisCode3|AnalysisCode4|AnalysisCode5
-   (analysis codes are the order header's; one of them should carry the
-   web service such as NextDay - the app's Settings say which). Every other
+     Country|Contact|TelephoneNo|EmailAddress|AnalysisCode11|AnalysisCode20|
+     AnalysisCode1|AnalysisCode2|AnalysisCode5
+   (header analysis codes: 11 = web delivery service, e.g. NextDay, blank
+   for standard; 20 = carrier, e.g. DPD; 1/2/5 = rep and sales type). Every other
    column is blank. POtracker and older tracker versions skip the row.
    If Sage refuses a column name here (error 207 / 208), run
    /mnt/project-files/wms/wms_address_check.sql to find the right name.
@@ -413,9 +413,9 @@ SELECT
         ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
         ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
         ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
-        ISNULL(da.Contact,'') + '|' + ISNULL(da.Telephone,'') + '|' + ISNULL(da.Email,'') + '|' +
-        ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
-        ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.TelephoneNo,'') + '|' + ISNULL(da.EmailAddress,'') + '|' +
+        ISNULL(sor.AnalysisCode11,'') + '|' + ISNULL(sor.AnalysisCode20,'') + '|' + ISNULL(sor.AnalysisCode1,'') + '|' +
+        ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode5,''),   /* 11 = web service (NextDay), 20 = carrier (DPD) */
         CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
     sor.DocumentNo,
     CAST(sor.DocumentStatusID AS varchar(10))
@@ -434,9 +434,9 @@ SELECT
         ISNULL(da.PostalName,'') + '|' + ISNULL(da.AddressLine1,'') + '|' + ISNULL(da.AddressLine2,'') + '|' +
         ISNULL(da.AddressLine3,'') + '|' + ISNULL(da.AddressLine4,'') + '|' + ISNULL(da.City,'') + '|' +
         ISNULL(da.County,'') + '|' + ISNULL(da.PostCode,'') + '|' + ISNULL(da.Country,'') + '|' +
-        ISNULL(da.Contact,'') + '|' + ISNULL(da.Telephone,'') + '|' + ISNULL(da.Email,'') + '|' +
-        ISNULL(sor.AnalysisCode1,'') + '|' + ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode3,'') + '|' +
-        ISNULL(sor.AnalysisCode4,'') + '|' + ISNULL(sor.AnalysisCode5,''),
+        ISNULL(da.Contact,'') + '|' + ISNULL(da.TelephoneNo,'') + '|' + ISNULL(da.EmailAddress,'') + '|' +
+        ISNULL(sor.AnalysisCode11,'') + '|' + ISNULL(sor.AnalysisCode20,'') + '|' + ISNULL(sor.AnalysisCode1,'') + '|' +
+        ISNULL(sor.AnalysisCode2,'') + '|' + ISNULL(sor.AnalysisCode5,''),   /* 11 = web service (NextDay), 20 = carrier (DPD) */
         CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
     sor.DocumentNo,
     CAST(sor.DocumentStatusID AS varchar(10))
