@@ -23,6 +23,13 @@ orders left out.
   line that has nothing on order at all, for the office to raise the PO.
   **Can ship in full today** (v2.12) lists the live orders the warehouse can
   pick and send complete now, oldest promised date first.
+  **Date change** (v2.21) lists part-shipped orders where everything left is
+  on a supplier PO or container landing after the promised date, with a
+  suggested new promised date (customers that can't part ship are left out).
+  **Can't part ship – PO too late** (v2.21) lists no-part-ship orders with a
+  bought-in line whose PO lands 7+ days after the promised date (threshold in
+  Settings), so the office can move the date or ask the customer to drop the
+  line.
 - **Can jump the queue** – orders that could go out in full by borrowing stock
   held for an order that cannot go out anyway. Shows the lender, what it is
   waiting on and whether the next delivery of the code backfills it in time.
