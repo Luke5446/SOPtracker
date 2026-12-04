@@ -285,6 +285,8 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
         <div><label style="font-weight:400;color:var(--txt);display:flex;gap:8px;align-items:center;padding:0"><input type="checkbox" id="sHoldSO" class="chk"> Count on-hold sales orders as demand</label><div class="h">Off by default: held orders are shown but take no stock from live ones.</div></div>
         <label>Due soon window</label>
         <div><input type="number" id="sSoon" min="0" max="60"> days <div class="h">Orders promised within this many days get the amber day count.</div></div>
+        <label>PO too late by</label>
+        <div><input type="number" id="sLateBy" min="0" max="120"> days <div class="h">v2.21: a can't-part-ship order goes on the <b>PO too late</b> tile when a bought-in line's PO lands this many days or more after the promised date.</div></div>
       </div>
     </div>
     <div class="foot">
@@ -360,11 +362,11 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.20';
+const APP_VER='2.21';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
-  groups:['54'], holdSO:false, share:true, soon:7, ahead:10
+  groups:['54'], holdSO:false, share:true, soon:7, ahead:10, lateBy:7   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
 };
 const CLOCKWORK_ACCTS=['CLO003'];
 let SET=loadSettings();
@@ -805,13 +807,39 @@ function build(){
     else if(!waiting.length)o.status='stock';
     else o.status='covered';
     o.noPart=noPartShip(o);   // v2.9: customer cannot take part despatches
+    // v2.21: Date change – the order has part shipped and every line still to go is waiting on a supplier PO or a
+    // Clockwork container with a date (nothing left on the shelf to send), and the latest of those dates is after the
+    // promised date. Suggested new promise = that date. Customers that cannot part ship are left out (their order
+    // never part ships), as are held orders and lines with no PO or an unknown / overdue date (nothing to suggest).
+    const inbound=s=>s.t==='po'||s.t==='cont';
+    o.partShipped=o.despQty>0&&live.length>0;
+    o.dateChg=o.status!=='hold'&&!o.noPart&&o.partShipped&&!o.unknown&&live.every(l=>l.sources.length&&l.sources.every(inbound)&&!l.overdue)&&!!o.promD&&o.expected>o.promD;
+    o.dateChgNew=o.dateChg?o.expected:null;
+    // v2.21: Can't part ship – PO too late: a no-part-ship order with a bought-in line whose PO (or Tibard PO behind an
+    // OH line) lands SET.lateBy days or more after the promised date. The sales office can move the date or ask the
+    // customer to take that line off. restExp = when the rest of the order would be ready without those lines.
+    const lateBy=SET.lateBy==null?7:SET.lateBy;
+    o.npsLateLines=[];o.npsRestExp=null;o.npsRestUnknown=false;
+    if(o.noPart&&o.status!=='hold'&&o.promD&&live.length){
+      live.forEach(l=>{
+        if(l.made)return;
+        let when=null;l.sources.forEach(s=>{if(s.t==='po'&&s.when&&(!when||s.when>when))when=s.when});
+        if(when&&dayDiff(when,o.promD)>=lateBy)o.npsLateLines.push({line:l,when,late:dayDiff(when,o.promD)});
+      });
+      if(o.npsLateLines.length){
+        const lateSet=new Set(o.npsLateLines.map(x=>x.line));let exp=t,unk=false;
+        live.filter(l=>!lateSet.has(l)).forEach(l=>{if(l.unknown)unk=true;else if(l.expected&&l.expected>exp)exp=l.expected});
+        o.npsRestExp=unk?null:exp;o.npsRestUnknown=unk;
+      }
+    }
+    o.npsLate=o.npsLateLines.length>0;
     // v2.12: can the whole order go out today? Every line still to go is covered by stock on the shelf now (Sage allocation,
     // free stock handed out oldest promised date first, or OH shelf stock for a Tibard code bought from OH). Units on a
     // completed works order not yet booked into Sage are counted separately: the order can go once the warehouse books them in.
     const onShelf=s=>s.t==='alloc'||s.t==='stock'||s.t==='ohstock';
     o.shipToday=o.status!=='hold'&&live.length>0&&live.every(l=>l.sources.length&&l.sources.every(onShelf));
     o.shipBookIn=o.status!=='hold'&&live.length>0&&!o.shipToday&&live.every(l=>l.sources.length&&l.sources.every(s=>onShelf(s)||s.t==='pipe'));
-    o.hay=(o.doc+' '+o.acctName+' '+o.acct+' '+o.ref+' '+o.user+' '+o.lines.map(l=>l.code+' '+l.desc).join(' ')+' '+(o.texts||[]).map(x=>x.text).join(' ')+(o.noPart?" can't part ship":'')).toLowerCase();
+    o.hay=(o.doc+' '+o.acctName+' '+o.acct+' '+o.ref+' '+o.user+' '+o.lines.map(l=>l.code+' '+l.desc).join(' ')+' '+(o.texts||[]).map(x=>x.text).join(' ')+(o.noPart?" can't part ship":'')+(o.dateChg?' date change':'')).toLowerCase();
   });
   pruneEmbX();
   computeJumps();
@@ -1184,6 +1212,34 @@ function exportMeetCsv(tab){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}));a.download=(isP?'production':'embroidery')+'-list-'+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
 
+// v2.21: the two date-change lists – Date change (part shipped, rest on PO) and Can't part ship – PO too late
+function lateLineSummary(o,plain){
+  const parts=o.npsLateLines.map(x=>{const l=x.line;const po=l.sources.filter(s=>s.t==='po').map(s=>(s.po.src.ic?'via Tibard PO ':'PO ')+soNo(s.po.src.doc)+(s.po.src.ic?'':' '+(s.po.src.acctName||'')));
+    return {qty:l.out,code:l.base,k:[...new Set(po)].join(', ')+' lands '+(plain?iso(x.when):fd(x.when))+' – '+x.late+'d after promised'}});
+  if(plain)return parts.map(p=>fmt(p.qty)+' x '+p.code+': '+p.k).join(' | ');
+  return parts.slice(0,6).map(p=>`<div><b>${fmt(p.qty)}</b> × <span class="code">${esc(p.code)}</span> · <span style="color:var(--red)">${esc(p.k)}</span></div>`).join('')+(parts.length>6?'<div class="sm">+'+(parts.length-6)+' more – open the order</div>':'');
+}
+const restExp=(o,plain)=>o.npsRestUnknown?(plain?'unknown':'<span class="sm">unknown</span>'):!o.npsRestExp||o.npsRestExp<=today()?(plain?'now':'<span style="color:#065f46;font-weight:700">now</span>'):(plain?iso(o.npsRestExp):fd(o.npsRestExp));
+function dateTable(list,tab){
+  if(!list.length)return '<div class="empty">Nothing here.</div>';
+  const isD=tab==='dateChg';
+  let h=`<div class="tw"><table><thead><tr>${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}<th class="num">Shipped</th>${th(tab,'out','To go','num')}<th>${isD?'Waiting on':'PO too late'}</th>${isD?th(tab,'exp','Suggested date'):'<th>Rest ready</th>'+th(tab,'exp','Whole order')}</tr></thead><tbody>`;
+  list.forEach(o=>{
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.despQty)}<div class="sm">of ${fmt(o.ordQty)}</div></td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${isD?waitSummary(o):lateLineSummary(o)}</td>${isD?`<td><span style="color:#9a6f12;font-weight:700">${fd(o.dateChgNew)}</span><div class="sm">was ${fd(o.promD)}</div></td>`:`<td>${restExp(o)}</td><td>${orderExp(o)}</td>`}</tr>`;
+  });
+  return h+'</tbody></table></div>';
+}
+function exportDateCsv(tab){
+  const isD=tab==='dateChg',rows=sortBy(liveOrders().filter(o=>isD?o.dateChg:o.npsLate),tab,{k:'prom',d:'a'});
+  const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Shipped','Ordered qty','Lines to go','Qty to go'].concat(isD?['Waiting on','Suggested date']:['PO too late','Rest ready','Whole order']).map(cell).join(',')];
+  rows.forEach(o=>{
+    const w=[];const seen=new Set();o.waiting.forEach(l=>l.sources.forEach(s=>{const {k}=srcKey(s,l);const x=k?l.base+': '+k:'';if(x&&!seen.has(x)){seen.add(x);w.push(x)}}));
+    lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.despQty,o.ordQty,o.outLines,o.outQty].concat(isD?[w.join(' | '),iso(o.dateChgNew)]:[lateLineSummary(o,true),restExp(o,true),o.unknown?'unknown':iso(o.expected)]).map(cell).join(','));
+  });
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}));a.download=(isD?'date-change-':'cant-part-ship-po-too-late-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+}
+
 // ── Late & at risk ──
 function renderRisk(v){
   const all=riskOrders();
@@ -1194,7 +1250,9 @@ function renderRisk(v){
   const nps=liveOrders().filter(o=>o.noPart);   // v2.9: every live order for a customer that cannot take part despatches
   const p10=prod10(),e10=emb10(),AH=SET.ahead||10;
   const ship=shipNow(),shipB=shipBookIn();   // v2.12
+  const dateChg=liveOrders().filter(o=>o.dateChg),npsLate=liveOrders().filter(o=>o.npsLate);   // v2.21
   const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPO','amber',noPO.length,'bought in – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
+    ['dateChg','gold',dateChg.length,`date change – part shipped, the rest lands after the promised date (${dateChg.filter(o=>o.status==='late').length} late)`],['npsLate','red',npsLate.length,`can't part ship – a PO lands ${SET.lateBy==null?7:SET.lateBy}+ days after the promised date`],
     ['prod10','navy',p10.length,`production list – next ${AH} working days + late (${p10.filter(o=>o.status==='late').length})`],['emb10','navy',e10.length,`embroidery &amp; transfer list – next ${AH} working days + late (${e10.filter(o=>o.status==='late').length})`]];
   let h=`<div class="tiles">${tiles.map(t=>`<div class="tile ${t[1]} ${UI.tile===t[0]?'on':''}" onclick="setTile('${t[0]}')"><b>${t[2]}</b><span>${t[3]}</span></div>`).join('')}</div>`;
   if(UI.tile==='ship'){   // v2.12: orders the warehouse can pick and send complete today
@@ -1202,6 +1260,12 @@ function renderRisk(v){
     h+=`<div class="sec"><h3>Can ship in full today <span class="n">${rows.length}</span><span class="r"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
     if(shipB.length)h+=`<div class="sec"><h3>Can ship once booked in <span class="n">${shipB.length}</span><span class="r">in stock apart from units made on a completed works order that the warehouse has not booked into Sage yet · <a href="javascript:void(0)" onclick="exportCsv('shipBookIn')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${orderTable(sortBy(shipB,'shipBookIn',{k:'prom',d:'a'}),'shipBookIn')}</div></div>`;
     h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
+    v.innerHTML=h;return;
+  }
+  if(UI.tile==='dateChg'||UI.tile==='npsLate'){   // v2.21: the two date-change lists for the sales office
+    const isD=UI.tile==='dateChg',rows=sortBy(isD?dateChg:npsLate,UI.tile,{k:'prom',d:'a'}),LB=SET.lateBy==null?7:SET.lateBy;
+    h+=`<div class="sec"><h3>${isD?'Date change – part shipped, rest on order':`Can't part ship – PO lands ${LB}+ days after the promised date`} <span class="n">${rows.length}</span><span class="r">${isD?'everything still to go is on a supplier PO or container that lands after the promised date':'the customer takes the order complete, and a bought-in line will not be in until well after the promised date'} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('${UI.tile}')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a></span></h3><div class="card" style="margin-top:8px">${dateTable(rows,UI.tile)}</div></div>`;
+    h+=`<div class="legend">${isD?'<span><b>Date change</b> = the order has part shipped (quantity despatched in Sage), nothing left to go is on the shelf, and every remaining line is on a supplier PO or a Clockwork container with a date later than the promised date. <b>Suggested date</b> = the latest of those PO / container dates (the day after landing for a container). Change the promised date in Sage, or tell the customer.</span><span>Left out: customers that cannot part ship (their orders never part ship – see the tile to the right), on-hold orders, and orders with a line that has no PO or whose PO date has already passed (chase the supplier instead).</span>':'<span><b>PO too late</b> = the customer cannot take part despatches (Sage flag, light red rows) and at least one bought-in line is on a supplier PO landing '+LB+' or more days after the promised date, so the whole order would sit waiting. The sales office can move the promised date or ask the customer to take the line off their order. <b>Rest ready</b> = when everything else on the order would be in (now = already in stock).</span><span>Change the '+LB+'-day threshold in Settings (editor). Lines with no PO at all are on the <b>no PO raised</b> tile; made-in-house lines are not counted here.</span>'}<span>Intercompany and on-hold orders are not listed.</span></div>`;
     v.innerHTML=h;return;
   }
   if(UI.tile==='prod10'||UI.tile==='emb10'){   // v2.2: one list in date order for the morning meeting
@@ -1225,6 +1289,7 @@ function renderRisk(v){
 function setTile(t){UI.tile=UI.tile===t?'':t;render()}
 function exportCsv(g){
   if(g==='prod10'||g==='emb10')return exportMeetCsv(g);
+  if(g==='dateChg'||g==='npsLate')return exportDateCsv(g);   // v2.21
   const all=riskOrders();
   let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookIn();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
   const rows=g==='ship'||g==='shipBookIn'?sortBy(list,g,{k:'prom',d:'a'}):sortBy(list.filter(o=>o.group===g),'risk-'+g,{k:'days',d:'a'});   // v2.12: ship lists are not split by type
@@ -1317,13 +1382,13 @@ function loadPaste(){
 function applyRaw(raw,ts,pubAt){RAW=raw||'';const r=parseRaw(raw);DATA={so:r.so,po:r.po,stk:r.stk,cmt:r.cmt,txt:r.txt,del:r.del,ts:ts||null,bad:r.bad,pubAt:pubAt||null};build();render()}
 function openSettings(){
   document.getElementById('sMade').value=SET.made.join('\n');document.getElementById('sGroups').value=SET.groups.join(', ');
-  document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;
+  document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;document.getElementById('sLateBy').value=SET.lateBy==null?7:SET.lateBy;
   document.getElementById('setMsg').textContent='';document.getElementById('setOv').classList.add('show');
 }
 function saveSettings(){
   SET.made=document.getElementById('sMade').value.split('\n').map(s=>s.trim()).filter(Boolean);
   SET.groups=document.getElementById('sGroups').value.split(',').map(s=>s.trim()).filter(Boolean);
-  SET.share=document.getElementById('sShare').checked;SET.holdSO=document.getElementById('sHoldSO').checked;SET.soon=Math.max(0,num(document.getElementById('sSoon').value));
+  SET.share=document.getElementById('sShare').checked;SET.holdSO=document.getElementById('sHoldSO').checked;SET.soon=Math.max(0,num(document.getElementById('sSoon').value));SET.lateBy=Math.max(0,num(document.getElementById('sLateBy').value));
   lsSet(LS_SET,SET);build();render();closeOv('setOv');
 }
 function clearSaved(){if(!confirm('Forget the data pasted on this PC and reload what was last published?'))return;try{localStorage.removeItem(LS_RAW);localStorage.removeItem(LS_TS)}catch(e){}RAW='';DATA={so:[],po:[],stk:[],cmt:[],ts:null};build();render();closeOv('setOv');fetchShared()}
