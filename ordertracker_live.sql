@@ -36,7 +36,9 @@
           tracker versions before 2.13 skip the row type.
      PO   one row per live purchase order line with quantity outstanding
      STK  one row per stock code per company, for every code that appears on
-          an SO or PO row - the classification and the stock figures
+          an order, every WAGTS code, and every transfer code (product group
+          53, both companies - 1 Dec 2026 for the EMB planner's Transfer stock
+          tab) - the classification and the stock figures
 
    The STK rows also differ a little from POtracker's: see the codes CTE.
 
@@ -546,7 +548,22 @@ UNION
    Wagamama code-switch dashboard (wagamama/) can see an alternative code that
    has stock even when nobody is ordering it. */
 SELECT 'TIBARD', LTRIM(RTRIM(Code)) COLLATE DATABASE_DEFAULT
-FROM   S200_LIVE.dbo.StockItem WHERE Code LIKE 'WAGTS%';
+FROM   S200_LIVE.dbo.StockItem WHERE Code LIKE 'WAGTS%'
+UNION
+/* 1 Dec 2026 (EMB production planner v0.7): every transfer code (product
+   group 53, the ID / TX items), on an order or not, in both companies, so the
+   planner's Transfer stock tab can show free stock for a transfer that is
+   not on any sales order (a bought-in stock item printed before it is stock,
+   or a transfer the sales office forgot to add to the SO). */
+SELECT 'TIBARD', LTRIM(RTRIM(si.Code)) COLLATE DATABASE_DEFAULT
+FROM   S200_LIVE.dbo.StockItem si
+JOIN   S200_LIVE.dbo.ProductGroup pg ON pg.ProductGroupID = si.ProductGroupID
+WHERE  pg.Code = '53'
+UNION
+SELECT 'OLIVER HARVEY', LTRIM(RTRIM(si.Code)) COLLATE DATABASE_DEFAULT
+FROM   OliverHarveyLive.dbo.StockItem si
+JOIN   OliverHarveyLive.dbo.ProductGroup pg ON pg.ProductGroupID = si.ProductGroupID
+WHERE  pg.Code = '53';
 
 INSERT INTO @codes (Company, ProductCode)
 SELECT 'TIBARD', a.ProductCode
