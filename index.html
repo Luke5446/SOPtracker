@@ -362,7 +362,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.21';
+const APP_VER='2.22';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -620,6 +620,7 @@ function build(){
     const ln={key:l.key,pkey:l.key.replace(/-SO-/,'-'),co:l.co,order:o,doc:o.doc,code:l.code,base,desc:l.desc||(s&&s.name)||'',seq:l.seq,q1:l.q1,q2:l.q2,out:l.out,alloc:Math.min(l.alloc,l.out),
       promised:l.date,hold:l.hold,ic:l.ic,link:soNo(l.link),stk:s,charge:isCharge(s),made:false,sources:[],expected:null,status:'',contested:false,contestNote:''};
     ln.made=!ln.charge&&isMade(base);
+    ln.held=!!s&&(s.stockHeld||(l.co==='OLIVER HARVEY'&&s.web));   // v2.22: the Sage stock-held flag on the line's own company record (code 3, or OH website item)
     ln.freetext=/^FREETEXT/.test(l.code);
     ln.special=ln.made&&!ln.freetext&&!heldAny(base);   // made in house and not a stock-held code = special make
     // v2.3: a heat-transfer line – product group 53 with "transfer" in the name or an ID/TX code (tax tabs are group 53 too and are left out)
@@ -648,7 +649,10 @@ function build(){
   const fifo=(a,b)=>(a.promised||'9999').localeCompare(b.promised||'9999')||(a.order.added||'9999').localeCompare(b.order.added||'9999')||a.doc.localeCompare(b.doc)||a.seq-b.seq;
   // Sage PO lines, live, with outstanding, by code
   const poByCode=new Map();
-  DATA.po.filter(p=>p.out>0&&!p.hold).forEach(p=>{const b=baseCode(p.code);if(!poByCode.has(b))poByCode.set(b,[]);poByCode.get(b).push({src:p,left:p.out,isCont:isClockworkPO(p),date:pd(p.date)})});
+  DATA.po.filter(p=>p.out>0&&!p.hold).forEach(p=>{const b=baseCode(p.code);if(!poByCode.has(b))poByCode.set(b,[]);poByCode.get(b).push({src:p,left:p.out,isCont:isClockworkPO(p),date:pd(p.date),refSOs:(String(p.ref||'').match(/\d{5,}/g)||[]).map(n=>n.replace(/^0+/,''))})});
+  // v2.22: a PO belongs to a sales order when Sage's back-to-back table links them (column Q) OR the PO's supplier reference carries the
+  // SO number (the overnight Import routine writes e.g. '874435 Import' and leaves MMS123BackToBackPO empty)
+  const poOfLine=(p,ln)=>(ln.link&&soNo(p.src.doc)===ln.link)||p.refSOs.includes(ln.doc);
   // special-make works orders keyed by the line they were raised for
   const smWO=new Map();PP.wos.forEach(w=>{if(w.sm&&w.sm.lineKey)smWO.set(w.sm.lineKey,w)});
 
@@ -686,6 +690,12 @@ function build(){
     const fromOH=!!tibStk&&String(tibStk.supNo||'').trim().toUpperCase()==='OLIVER';
     let ohStock=0;if(fromOH){const r=stkFor('OLIVER HARVEY',base);ohStock=ohLeft.has(base)?ohLeft.get(base):(r&&r.free>0?r.free:0)}
     const ohStockTotal=ohStock;
+    // v2.22: a back-to-back PO belongs to the order Sage raised it from, whatever that order's promised date. Reserve it for
+    // its own line before the date-order pass, so an order promised sooner cannot take it (SO 874435 / PO 710150, 7 Dec 2026).
+    // What the linked line does not use (stock served it) is handed back to the pool for the later lines.
+    const b2bResv=new Map();
+    lines.forEach(ln=>{if(shared&&ln.ic)return;let need=ln.out-ln.alloc;if(need<=0)return;
+      pos.filter(p=>poOfLine(p,ln)&&p.left>0).forEach(p=>{if(need<=0)return;const q=Math.min(p.left,need);p.left-=q;need-=q;if(!b2bResv.has(ln))b2bResv.set(ln,[]);b2bResv.get(ln).push({p,q})})});
     lines.forEach(ln=>{
       if(shared&&ln.ic){ln.sources.push({t:'mirror',qty:ln.out});return}   // the OH customer line carries this demand
       let need=ln.out;const src=ln.sources;
@@ -703,8 +713,8 @@ function build(){
       while(need>0&&pi<pipes.length){const c=pipes[pi];const q=Math.min(c.left,need);if(q>0){c.left-=q;need-=q;src.push({t:'pipe',qty:q,ref:c.c.ref,completed:c.c.completed})}if(c.left<=0)pi++}
       // v2.10: OH shelf stock for a code Tibard buys from OH - picked from OH now, Tibard's PO on OLIVER follows the despatch
       if(need>0&&ohStock>0){const q=Math.min(ohStock,need);ohStock-=q;need-=q;src.push({t:'ohstock',qty:q})}
-      // the back-to-back PO Sage generated from this order
-      if(need>0&&ln.link){pos.filter(p=>soNo(p.src.doc)===ln.link&&p.left>0).forEach(p=>{if(need<=0)return;const q=Math.min(p.left,need);p.left-=q;need-=q;src.push({t:'po',qty:q,po:p,b2b:true})})}
+      // the back-to-back PO Sage generated from this order (v2.22: reserved above; unused units go back to the pool)
+      if(b2bResv.has(ln)){b2bResv.get(ln).forEach(r=>{const q=Math.min(r.q,need);if(q>0){need-=q;src.push({t:'po',qty:q,po:r.p,b2b:true})}if(r.q>q)r.p.left+=r.q-q})}
       // works orders, oldest raised first
       while(need>0&&wi<wos.length){const w=wos[wi];const q=Math.min(w.left,need);if(q>0){w.left-=q;need-=q;src.push({t:'wo',qty:q,ref:w.w.ref,due:w.w.due,printed:w.w.printed,embOnly:w.w.embOnly,tot:w.tot})}if(w.left<=0)wi++}
       // containers, landing order
@@ -790,7 +800,11 @@ function build(){
     o.waitProd=waiting.some(l=>l.sources.some(isProd));
     o.waitSupp=waiting.some(l=>l.sources.some(isSupp));
     // v2.7: a bought-in line with nothing on order - no supplier PO raised yet (an OH line routed through a Tibard PO counts when the Tibard line is the one with no PO)
-    o.noPO=waiting.some(l=>(!l.made&&l.sources.some(s=>s.t==='short'))||l.sources.some(s=>s.t==='po'&&s.via&&!s.via.made&&s.via.sources.some(x=>x.t==='short')));
+    const noPOLine=l=>(!l.made&&l.sources.some(s=>s.t==='short'))||l.sources.some(s=>s.t==='po'&&s.via&&!s.via.made&&s.via.sources.some(x=>x.t==='short'));
+    o.noPOLines=waiting.filter(noPOLine);o.noPO=o.noPOLines.length>0;
+    // v2.22: split by the Sage stock-held flag, as two different people chase each list (an OH line behind a Tibard PO takes the Tibard line's flag)
+    const heldOf=l=>{const v=l.sources.find(s=>s.t==='po'&&s.via&&!s.via.made&&s.via.sources.some(x=>x.t==='short'));return v?v.via.held:l.held};
+    o.noPOHeld=o.noPOLines.some(l=>heldOf(l));o.noPONon=o.noPOLines.some(l=>!heldOf(l));
     // v2.2: the morning-meeting lists
     o.prodLines=waiting.filter(l=>l.prodWait);o.needProd=o.prodLines.length>0;
     o.embLines=o.lines.filter(l=>l.out>0&&isEmbCode(l.code));
@@ -1246,12 +1260,12 @@ function renderRisk(v){
   const late=all.filter(o=>o.status==='late'),risk=all.filter(o=>o.status==='risk');
   const contested=liveOrders().filter(o=>o.contested);
   const special=liveOrders().filter(o=>o.special>0);
-  const lateProd=late.filter(o=>o.waitProd),lateSupp=late.filter(o=>o.waitSupp),noPO=all.filter(o=>o.noPO);
+  const lateProd=late.filter(o=>o.waitProd),lateSupp=late.filter(o=>o.waitSupp),noPO=all.filter(o=>o.noPO),noPOHeld=all.filter(o=>o.noPOHeld),noPONon=all.filter(o=>o.noPONon);   // v2.22: split by stock held
   const nps=liveOrders().filter(o=>o.noPart);   // v2.9: every live order for a customer that cannot take part despatches
   const p10=prod10(),e10=emb10(),AH=SET.ahead||10;
   const ship=shipNow(),shipB=shipBookIn();   // v2.12
   const dateChg=liveOrders().filter(o=>o.dateChg),npsLate=liveOrders().filter(o=>o.npsLate);   // v2.21
-  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPO','amber',noPO.length,'bought in – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
+  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
     ['dateChg','gold',dateChg.length,`date change – part shipped, the rest lands after the promised date (${dateChg.filter(o=>o.status==='late').length} late)`],['npsLate','red',npsLate.length,`can't part ship – a PO lands ${SET.lateBy==null?7:SET.lateBy}+ days after the promised date`],
     ['prod10','navy',p10.length,`production list – next ${AH} working days + late (${p10.filter(o=>o.status==='late').length})`],['emb10','navy',e10.length,`embroidery &amp; transfer list – next ${AH} working days + late (${e10.filter(o=>o.status==='late').length})`]];
   let h=`<div class="tiles">${tiles.map(t=>`<div class="tile ${t[1]} ${UI.tile===t[0]?'on':''}" onclick="setTile('${t[0]}')"><b>${t[2]}</b><span>${t[3]}</span></div>`).join('')}</div>`;
@@ -1275,7 +1289,7 @@ function renderRisk(v){
     v.innerHTML=h;return;
   }
   let list=all;
-  if(UI.tile==='late')list=late;else if(UI.tile==='lateProd')list=lateProd;else if(UI.tile==='lateSupp')list=lateSupp;else if(UI.tile==='noPO')list=noPO;else if(UI.tile==='risk')list=risk;else if(UI.tile==='contested')list=contested;else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=special;else if(UI.tile==='nps')list=nps;
+  if(UI.tile==='late')list=late;else if(UI.tile==='lateProd')list=lateProd;else if(UI.tile==='lateSupp')list=lateSupp;else if(UI.tile==='noPO')list=noPO;else if(UI.tile==='noPOHeld')list=noPOHeld;else if(UI.tile==='noPONon')list=noPONon;else if(UI.tile==='risk')list=risk;else if(UI.tile==='contested')list=contested;else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=special;else if(UI.tile==='nps')list=nps;
   const groups=[['bought','Bought in','Waiting on a supplier PO'],['made','Made in house','Waiting on a works order or a Clockwork container – including codes usually bought from Clockwork that have a works order on'],['both','Waiting on both','Some lines on production, some on a supplier']];
   const none=list.filter(o=>!o.group);
   groups.forEach(g=>{
@@ -1291,7 +1305,7 @@ function exportCsv(g){
   if(g==='prod10'||g==='emb10')return exportMeetCsv(g);
   if(g==='dateChg'||g==='npsLate')return exportDateCsv(g);   // v2.21
   const all=riskOrders();
-  let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookIn();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
+  let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookIn();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='noPOHeld')list=all.filter(o=>o.noPOHeld);else if(UI.tile==='noPONon')list=all.filter(o=>o.noPONon);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
   const rows=g==='ship'||g==='shipBookIn'?sortBy(list,g,{k:'prom',d:'a'}):sortBy(list.filter(o=>o.group===g),'risk-'+g,{k:'days',d:'a'});   // v2.12: ship lists are not split by type
   const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
   const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Lines to go','Qty to go','Waiting on','Expected','Type','Part ship'].map(cell).join(',')];
