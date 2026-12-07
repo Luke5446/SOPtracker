@@ -20,7 +20,9 @@ orders left out.
   tiles split by what is waited on: production (works order or special make
   with no WO) and suppliers (container or supplier PO, Clockwork included).
   **Bought in – no PO raised** lists late or at-risk orders with a bought-in
-  line that has nothing on order at all, for the office to raise the PO.
+  line that has nothing on order at all, for the office to raise the PO. Since
+  v2.22 it is two tiles, **stock held** and **not stock held** (Sage analysis
+  code 3 / OH website flag), as two different people chase each list.
   **Can ship in full today** (v2.12) lists the live orders the warehouse can
   pick and send complete now, oldest promised date first.
   **Date change** (v2.21) lists part-shipped orders where everything left is
@@ -128,6 +130,13 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.22 (7 Dec 2026) – **back-to-back POs stay with their own order.** A PO
+  Sage raised from a sales order (linked in MMS123BackToBackPO, or carrying
+  the SO number in its supplier reference, e.g. "874435 Import") is reserved
+  for that order's line before the date-order pass, so an order promised
+  sooner can no longer take it (SO 874435 / PO 710150). Units the linked line
+  does not need go back to the pool. **Bought in – no PO raised** tile split
+  into stock held / not stock held.
 - v2.20 (1 Dec 2026) – **warehouse pick list** from the Can ship in full
   today list: a tick box per order (and one in the header to tick every
   order shown), then **Print pick list** prints one tidy Sage-style picking
