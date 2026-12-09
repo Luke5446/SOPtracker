@@ -130,7 +130,9 @@ orders, containers) and nothing else.
 
 ## Changelog
 
-- v2.23 (9 Dec 2026) – **EMB new year dates** tile (purple) on Late & at risk.
+- v2.23 (9 Dec 2026) – **EMB despatch date** tile (purple) on Late & at risk:
+  big date = despatch date for an EMB order placed today, red flag when any
+  order lands after its promised date.
   Embroidery / transfer orders placed from 10 Dec 2026 get a despatch date =
   10 working days after the order date, skipping weekends, bank holidays and
   the shutdown 24 Dec–3 Jan; anything landing before the first despatch day
