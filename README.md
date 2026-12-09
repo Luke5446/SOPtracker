@@ -130,6 +130,13 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.23 (9 Dec 2026) – **EMB new year dates** tile (purple) on Late & at risk.
+  Embroidery / transfer orders placed from 10 Dec 2026 get a despatch date =
+  10 working days after the order date, skipping weekends, bank holidays and
+  the shutdown 24 Dec–3 Jan; anything landing before the first despatch day
+  (5 Jan 2027) moves to it. Red when later than the Sage promised date. Quick
+  date checker above the list, CSV export, date on the order card. Lead time,
+  cut-off, shutdown and first despatch are in Settings.
 - v2.22 (7 Dec 2026) – **back-to-back POs stay with their own order.** A PO
   Sage raised from a sales order (linked in MMS123BackToBackPO, or carrying
   the SO number in its supplier reference, e.g. "874435 Import") is reserved
