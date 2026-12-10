@@ -77,6 +77,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .code{font-family:Consolas,monospace;font-weight:700;color:var(--navy);font-size:12.5px;white-space:nowrap}
 td .desc{font-size:12px;color:var(--mut);margin-top:2px;max-width:360px}
 td .sm,.sm{font-size:11.5px;color:var(--mut)}
+.rep{color:var(--navy,#1f2a44);font-weight:600;white-space:nowrap}
 .pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;white-space:nowrap}
 .p-red{background:var(--red-bg);color:#b91c1c} .p-amber{background:var(--amber-bg);color:#92400e}
 .p-green{background:var(--green-bg);color:#065f46} .p-blue{background:var(--blue-bg);color:#1e40af}
@@ -287,6 +288,8 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
         <div><input type="number" id="sSoon" min="0" max="60"> days <div class="h">Orders promised within this many days get the amber day count.</div></div>
         <label>PO too late by</label>
         <div><input type="number" id="sLateBy" min="0" max="120"> days <div class="h">v2.21: a can't-part-ship order goes on the <b>PO too late</b> tile when a bought-in line's PO lands this many days or more after the promised date.</div></div>
+        <label>Sales names</label>
+        <div><textarea id="sNames" rows="4"></textarea><div class="h">v2.24: one per line, <b>Sage login = name</b> (e.g. <code>amanda = Amanda Harris</code>). The login is what Sage records as "created by" on the order (column AD of the paste). Logins not listed are tidied automatically. The name shows under the order number on every list and in the order search.</div></div>
         <label>EMB new year date</label>
         <div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">Lead time <input type="number" id="sEmbLead" min="1" max="60" style="width:70px"> working days · orders from <input type="date" id="sEmbFrom"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">Closed <input type="date" id="sCloseFrom"> to <input type="date" id="sCloseTo"> · first despatch <input type="date" id="sFirstDesp"></div>
@@ -366,11 +369,12 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.23';
+const APP_VER='2.24';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
   groups:['54'], holdSO:false, share:true, soon:7, ahead:10, lateBy:7,
+  names:{'amanda':'Amanda Harris','charlotte.haynes':'Charlotte Haynes','Import':'Web','LukeWorrall':'Luke Worrall'},   // v2.24: Sage login (column AD) → name shown next to the order number; any login not listed is tidied automatically (jaime-leigh.thompson → Jaime-Leigh Thompson)
   embLead:10, embFrom:'2026-12-10', closeFrom:'2026-12-24', closeTo:'2027-01-03', firstDesp:'2027-01-05'   // v2.23: EMB new year date – lead time in working days, orders from embFrom are dated, closeFrom–closeTo are not working days, nothing goes out before firstDesp   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
 };
 const CLOCKWORK_ACCTS=['CLO003'];
@@ -387,7 +391,7 @@ const IS_EDITOR=/[?&]edit\b/.test(window.location.search);
 
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
-function loadSettings(){const s=Object.assign({},DEF_SET,lsGet(LS_SET,{}));if(!Array.isArray(s.made))s.made=DEF_SET.made.slice();if(!Array.isArray(s.groups))s.groups=DEF_SET.groups.slice();return s}
+function loadSettings(){const s=Object.assign({},DEF_SET,lsGet(LS_SET,{}));if(!Array.isArray(s.made))s.made=DEF_SET.made.slice();if(!Array.isArray(s.groups))s.groups=DEF_SET.groups.slice();if(!s.names||typeof s.names!=='object')s.names=Object.assign({},DEF_SET.names);return s}
 
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[,\s]/g,''));return isNaN(n)?0:n};
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -408,6 +412,11 @@ const soNo=s=>String(s||'').replace(/^0+/,'');
 // (the special makes / buffer sheets resolve names the same way)
 const PROFORMA_ACCTS=['PROFORMA','PROFEURO','XONLINE'];
 const custName=o=>{if(PROFORMA_ACCTS.includes((o.acct||'').toUpperCase())&&(o.ref||'').trim())return o.ref.trim().replace(/^(EMB|DTF):\s*/i,'');return o.acctName||o.acct||''};
+/* v2.24: who put the order on in Sage. Column AD is the Sage login (DocumentCreatedBy); Settings maps a login to a name,
+   anything unmapped is tidied: dots/underscores → spaces, trailing digits and an "OH" suffix dropped, each word capitalised. */
+function repName(o){const u=(o.user||'').trim();if(!u)return '';const m=SET.names||{};const k=Object.keys(m).find(x=>x.trim().toLowerCase()===u.toLowerCase());if(k&&m[k])return m[k];
+  return u.replace(/[._]+/g,' ').replace(/\s*\d+$/,'').replace(/\s+OH$/i,'').trim().split(/\s+/).map(w=>w.split('-').map(x=>x.charAt(0).toUpperCase()+x.slice(1).toLowerCase()).join('-')).join(' ')}
+const repCell=o=>{const n=repName(o);return n?'<div class="sm rep" title="Put on in Sage by '+esc(o.user)+'">'+esc(n)+'</div>':''};
 const baseCode=c=>c.replace(/^BULK/,'');
 // England & Wales bank holidays, so "one working day after" skips them
 const BANK_HOLS=new Set(['2026-01-01','2026-04-03','2026-04-06','2026-05-04','2026-05-25','2026-08-31','2026-12-25','2026-12-28',
@@ -871,7 +880,7 @@ function build(){
     const onShelf=s=>s.t==='alloc'||s.t==='stock'||s.t==='ohstock';
     o.shipToday=o.status!=='hold'&&live.length>0&&live.every(l=>l.sources.length&&l.sources.every(onShelf));
     o.shipBookIn=o.status!=='hold'&&live.length>0&&!o.shipToday&&live.every(l=>l.sources.length&&l.sources.every(s=>onShelf(s)||s.t==='pipe'));
-    o.hay=(o.doc+' '+o.acctName+' '+o.acct+' '+o.ref+' '+o.user+' '+o.lines.map(l=>l.code+' '+l.desc).join(' ')+' '+(o.texts||[]).map(x=>x.text).join(' ')+(o.noPart?" can't part ship":'')+(o.dateChg?' date change':'')).toLowerCase();
+    o.hay=(o.doc+' '+o.acctName+' '+o.acct+' '+o.ref+' '+o.user+' '+repName(o)+' '+o.lines.map(l=>l.code+' '+l.desc).join(' ')+' '+(o.texts||[]).map(x=>x.text).join(' ')+(o.noPart?" can't part ship":'')+(o.dateChg?' date change':'')).toLowerCase();
   });
   pruneEmbX();
   computeJumps();
@@ -951,7 +960,7 @@ function pickPage(o){
     <div class="grid">
       <div class="blk"><h4>Invoice account</h4><div><b>${esc(o.acctName)}</b><br>${esc(o.acct)}</div></div>
       <div class="blk"><h4>Delivery address</h4><div>${addr}${contact?'<br><br>'+contact:''}</div></div>
-      <div class="blk"><div class="kv"><b>Account ref</b><div>${esc(o.acct)}</div><b>Sales order</b><div class="big">${esc(o.doc)}</div><b>Order date</b><div>${dmy(o.added)}</div><b>Customer order</b><div><b>${esc(o.ref)}</b></div><b>Due date</b><div>${dmy(o.promised)}</div><b>Created by</b><div>${esc(o.user)}</div>${o.noPart?'<b>Part ship</b><div><b>NO – send complete</b></div>':''}</div></div>
+      <div class="blk"><div class="kv"><b>Account ref</b><div>${esc(o.acct)}</div><b>Sales order</b><div class="big">${esc(o.doc)}</div><b>Order date</b><div>${dmy(o.added)}</div><b>Customer order</b><div><b>${esc(o.ref)}</b></div><b>Due date</b><div>${dmy(o.promised)}</div><b>Created by</b><div>${esc(repName(o))}</div>${o.noPart?'<b>Part ship</b><div><b>NO – send complete</b></div>':''}</div></div>
     </div>
     <table><thead><tr><th class="n">Item</th><th>Bin</th><th>Stock ID</th><th>Description</th><th class="n">Ordered</th><th class="n">To pick</th><th>Per</th><th>&#10003;</th></tr></thead><tbody>${rowsOut.join('')}</tbody></table>
     <div class="sign"><span>Picked by</span><span>Time</span><span>Checked by</span><span>Boxes</span></div>
@@ -1139,7 +1148,7 @@ function orderCard(o){
   if(o.noPart&&o.status!=='done')why=`<b>&#9940; Can't part ship</b> – ${esc(o.acctName||o.acct)} takes complete orders only, so nothing goes out until every line is in. `+why;
   const prog=o.ordQty?Math.round(o.despQty/o.ordQty*100):0;
   let h=`<div class="card">
-    <h2>${coTag(o.co)} <span style="font-size:18px">SO ${esc(o.doc)}</span> ${pill(o.status)}${npsPill(o)}${o.hold?' <span class="pill p-grey">On hold</span>':''}${o.group?' '+groupPill(o.group):''}${o.special?' <span class="pill p-gold">Special make</span>':''}${o.notes&&o.notes.length?' <span class="pill p-grey" title="Comment lines on the Sage order – see below the lines">&#128172; '+o.notes.length+'</span>':''}<span class="r">${o.user?'raised by '+esc(o.user)+' · ':''}${prog}% despatched</span></h2>
+    <h2>${coTag(o.co)} <span style="font-size:18px">SO ${esc(o.doc)}</span> ${pill(o.status)}${npsPill(o)}${o.hold?' <span class="pill p-grey">On hold</span>':''}${o.group?' '+groupPill(o.group):''}${o.special?' <span class="pill p-gold">Special make</span>':''}${o.notes&&o.notes.length?' <span class="pill p-grey" title="Comment lines on the Sage order – see below the lines">&#128172; '+o.notes.length+'</span>':''}<span class="r">${o.user?'raised by '+esc(repName(o))+' · ':''}${prog}% despatched</span></h2>
     <div class="ord-head">
       <div><div class="lab">Customer</div><div class="val">${esc(custName(o))}<span class="sm">${esc(o.acct)}${custName(o)!==o.acctName?' · '+esc(o.acctName):''}</span></div></div>
       <div><div class="lab">Their order ref</div><div class="val">${esc(o.ref)||'–'}</div></div>
@@ -1184,7 +1193,7 @@ function lineDetail(ln){
 function sortBy(list,tab,def){
   const s=UI.sort[tab]||def;
   const key=s.k,dir=s.d;
-  const val=o=>{switch(key){case 'so':return o.doc;case 'cust':return o.acctName.toLowerCase();case 'prom':return o.promised||'9999';case 'added':return o.added||'9999';case 'ny':return o.embNY?iso(o.embNY):'9999';case 'exp':return o.expSet?iso(o.expSet):o.unknown?'9999':iso(o.expected);case 'days':return o.days==null?9999:o.days;case 'out':return o.outQty;case 'status':return ({late:0,risk:1,covered:2,stock:3,hold:4}[o.status]||5);case 'group':return o.group;default:return o.doc}};
+  const val=o=>{switch(key){case 'so':return o.doc;case 'cust':return o.acctName.toLowerCase();case 'rep':return repName(o).toLowerCase();case 'prom':return o.promised||'9999';case 'added':return o.added||'9999';case 'ny':return o.embNY?iso(o.embNY):'9999';case 'exp':return o.expSet?iso(o.expSet):o.unknown?'9999':iso(o.expected);case 'days':return o.days==null?9999:o.days;case 'out':return o.outQty;case 'status':return ({late:0,risk:1,covered:2,stock:3,hold:4}[o.status]||5);case 'group':return o.group;default:return o.doc}};
   return list.slice().sort((a,b)=>{const x=val(a),y=val(b);return (x<y?-1:x>y?1:0)*(dir==='d'?-1:1)||a.doc.localeCompare(b.doc)});
 }
 function th(tab,k,label,cls){const s=UI.sort[tab];const on=s&&s.k===k;return `<th class="sortable ${cls||''} ${on?(s.d==='d'?'sd':'s'):''}" onclick="setSort('${tab}','${k}')">${label}</th>`}
@@ -1194,7 +1203,7 @@ function orderTable(list,tab){
   const tick=tab==='ship';   // v2.20: tick boxes on the Can ship list feed the pick list print
   let h=`<div class="tw"><table><thead><tr>${tick?'<th title="Tick the orders to pick"><input type="checkbox" onclick="event.stopPropagation();pickAll(this.checked)" '+(list.length&&list.every(o=>UI.pick.has(o.key))?'checked':'')+'></th>':''}${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1231,7 +1240,7 @@ function meetTable(list,tab){
   const isP=tab==='prod10';
   let h=`<div class="tw"><table><thead><tr>${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${th(tab,'out','To go','num')}${isP?'<th>In production</th>':'<th>Embroidery / transfer</th><th>Garments</th>'}${th(tab,'exp','Expected')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td>${isP?`<td class="sm summary-list" style="color:var(--txt)">${prodSummary(o)}</td>`:`<td class="sm summary-list" style="color:var(--txt)">${embSummary(o)}</td><td class="sm summary-list" style="color:var(--txt)">${embGarments(o)}</td>`}<td>${isP?orderExp(o):embExpCell(o)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td>${isP?`<td class="sm summary-list" style="color:var(--txt)">${prodSummary(o)}</td>`:`<td class="sm summary-list" style="color:var(--txt)">${embSummary(o)}</td><td class="sm summary-list" style="color:var(--txt)">${embGarments(o)}</td>`}<td>${isP?orderExp(o):embExpCell(o)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1259,7 +1268,7 @@ function dateTable(list,tab){
   const isD=tab==='dateChg';
   let h=`<div class="tw"><table><thead><tr>${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}<th class="num">Shipped</th>${th(tab,'out','To go','num')}<th>${isD?'Waiting on':'PO too late'}</th>${isD?th(tab,'exp','Suggested date'):'<th>Rest ready</th>'+th(tab,'exp','Whole order')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.despQty)}<div class="sm">of ${fmt(o.ordQty)}</div></td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${isD?waitSummary(o):lateLineSummary(o)}</td>${isD?`<td><span style="color:#9a6f12;font-weight:700">${fd(o.dateChgNew)}</span><div class="sm">was ${fd(o.promD)}</div></td>`:`<td>${restExp(o)}</td><td>${orderExp(o)}</td>`}</tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.despQty)}<div class="sm">of ${fmt(o.ordQty)}</div></td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${isD?waitSummary(o):lateLineSummary(o)}</td>${isD?`<td><span style="color:#9a6f12;font-weight:700">${fd(o.dateChgNew)}</span><div class="sm">was ${fd(o.promD)}</div></td>`:`<td>${restExp(o)}</td><td>${orderExp(o)}</td>`}</tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1280,7 +1289,7 @@ function nyTable(list,tab){
   if(!list.length)return '<div class="empty">Nothing here.</div>';
   let h=`<div class="tw"><table><thead><tr>${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'out','To go','num')}<th>Embroidery / transfer</th><th>Garments</th>${th(tab,'ny','New year despatch')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.addedD)}</td><td>${fd(o.promD)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${embSummary(o)}</td><td class="sm summary-list" style="color:var(--txt)">${embGarments(o)}</td><td>${nyCell(o)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}${o.special?' <span class="pill p-gold" title="Special make">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(o.addedD)}</td><td>${fd(o.promD)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${embSummary(o)}</td><td class="sm summary-list" style="color:var(--txt)">${embGarments(o)}</td><td>${nyCell(o)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1383,7 +1392,7 @@ function renderJump(v){
       else if(!lo.unknown&&bf.when<=lo.expected)impact=`backfill ${esc(bf.label)} ${fd(bf.when)} – lender unaffected`;
       else impact=`backfill ${esc(bf.label)} ${fd(bf.when)}${lo.unknown?'':' – <span style="color:var(--amber)">lender slips to then</span>'}`;
       lend.push(`<div><b>SO ${esc(lo.doc)}</b> ${esc(custName(lo))} · promised ${fd(lo.promD)} · waiting until <b>${until}</b> on ${waitSummary(lo).split('<br>')[0]}<div class="sm">${impact}</div></div>`)}));
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span></td><td>${esc(custName(o))}<div class="desc">${esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="summary-list">${borrow}</td><td class="summary-list">${lend.join('')}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="summary-list">${borrow}</td><td class="summary-list">${lend.join('')}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
   v.innerHTML=h;
@@ -1446,6 +1455,7 @@ function applyRaw(raw,ts,pubAt){RAW=raw||'';const r=parseRaw(raw);DATA={so:r.so,
 function openSettings(){
   document.getElementById('sMade').value=SET.made.join('\n');document.getElementById('sGroups').value=SET.groups.join(', ');
   document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;document.getElementById('sLateBy').value=SET.lateBy==null?7:SET.lateBy;
+  document.getElementById('sNames').value=Object.entries(SET.names||{}).map(([k,v])=>k+' = '+v).join('\n');   // v2.24
   document.getElementById('sEmbLead').value=SET.embLead==null?10:SET.embLead;document.getElementById('sEmbFrom').value=SET.embFrom||'';document.getElementById('sCloseFrom').value=SET.closeFrom||'';document.getElementById('sCloseTo').value=SET.closeTo||'';document.getElementById('sFirstDesp').value=SET.firstDesp||'';   // v2.23
   document.getElementById('setMsg').textContent='';document.getElementById('setOv').classList.add('show');
 }
@@ -1453,6 +1463,7 @@ function saveSettings(){
   SET.made=document.getElementById('sMade').value.split('\n').map(s=>s.trim()).filter(Boolean);
   SET.groups=document.getElementById('sGroups').value.split(',').map(s=>s.trim()).filter(Boolean);
   SET.share=document.getElementById('sShare').checked;SET.holdSO=document.getElementById('sHoldSO').checked;SET.soon=Math.max(0,num(document.getElementById('sSoon').value));SET.lateBy=Math.max(0,num(document.getElementById('sLateBy').value));
+  SET.names={};document.getElementById('sNames').value.split('\n').forEach(l=>{const m=l.match(/^\s*([^=]+?)\s*=\s*(.+?)\s*$/);if(m)SET.names[m[1]]=m[2]});   // v2.24
   SET.embLead=Math.max(1,num(document.getElementById('sEmbLead').value)||10);SET.embFrom=document.getElementById('sEmbFrom').value||'';SET.closeFrom=document.getElementById('sCloseFrom').value||'';SET.closeTo=document.getElementById('sCloseTo').value||'';SET.firstDesp=document.getElementById('sFirstDesp').value||'';   // v2.23
   lsSet(LS_SET,SET);build();render();closeOv('setOv');
 }

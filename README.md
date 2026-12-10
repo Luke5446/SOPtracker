@@ -130,6 +130,12 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.24 (10 Dec 2026) – **sales name under the order number.** Every order
+  list and the order card show who put the order on in Sage (column AD of
+  the paste, Sage's "created by" login). Settings → Sales names maps a login
+  to a display name (amanda = Amanda Harris); unmapped logins are tidied
+  automatically (jaime-leigh.thompson → Jaime-Leigh Thompson, Import → Web).
+  The name is searchable in the filter box. No change to the paste or SQL.
 - v2.23 (9 Dec 2026) – **EMB despatch date** tile (purple) on Late & at risk:
   big date = despatch date for an EMB order placed today, red flag when any
   order lands after its promised date.
