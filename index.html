@@ -369,7 +369,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.24';
+const APP_VER='2.25';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -977,7 +977,7 @@ function printPick(){
 const shipBookIn=()=>liveOrders().filter(o=>o.shipBookIn);  // v2.12: can ship once completed works orders are booked in
 const prod10=()=>liveOrders().filter(o=>o.needProd&&o.in10&&o.status!=='hold');   // v2.2 production meeting list
 const emb10=()=>liveOrders().filter(o=>o.emb&&o.in10&&o.status!=='hold');         // v2.2 embroidery meeting list
-const embNY=()=>liveOrders().filter(o=>o.embNY&&o.status!=='hold');                 // v2.23 EMB new year dates list
+const embNY=()=>liveOrders().filter(o=>o.embNY&&o.status!=='hold'&&o.promD&&o.embNY>o.promD);   // v2.25: problem orders only – the EMB date is later than the Sage promised date                 // v2.23 EMB new year dates list
 
 /* ── labels ────────────────────────────────────────────────────────────── */
 const STATUS_PILL={late:['p-red','Late'],risk:['p-amber','At risk'],short:['p-red','Not on order'],covered:['p-blue','Covered'],stock:['p-green','In stock'],done:['p-grey','Despatched'],hold:['p-grey','On hold'],na:['p-grey','n/a']};
@@ -1317,7 +1317,7 @@ function renderRisk(v){
   const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
     ['dateChg','gold',dateChg.length,`date change – part shipped, the rest lands after the promised date (${dateChg.filter(o=>o.status==='late').length} late)`],['npsLate','red',npsLate.length,`can't part ship – a PO lands ${SET.lateBy==null?7:SET.lateBy}+ days after the promised date`],
     ['prod10','navy',p10.length,`production list – next ${AH} working days + late (${p10.filter(o=>o.status==='late').length})`],['emb10','navy',e10.length,`embroidery &amp; transfer list – next ${AH} working days + late (${e10.filter(o=>o.status==='late').length})`],
-    ['embNY','purple',fd(embNYDate(today())),`EMB despatch date for an order placed today${(()=>{const f=ny.filter(o=>o.promD&&o.embNY>o.promD).length;return f?` · <span class="nyflag">&#9888; ${f} order${f===1?'':'s'} promised before this lead time</span>`:ny.length?` · ${ny.length} EMB order${ny.length===1?'':'s'} since ${fd(embNYFrom())}, all inside the lead time`:''})()}`]];   // v2.23: the date is what sales need first; the flag says whether any order lands after its promised date
+    ['embNY','purple',fd(embNYDate(today())),`EMB despatch date for an order placed today${ny.length?` · <span class="nyflag">&#9888; ${ny.length} order${ny.length===1?'':'s'} promised before this lead time</span>`:''}`]];   // v2.23: the date is what sales need first; the flag says whether any order lands after its promised date
   let h=`<div class="tiles">${tiles.map(t=>`<div class="tile ${t[1]} ${UI.tile===t[0]?'on':''}" onclick="setTile('${t[0]}')"><b>${t[2]}</b><span>${t[3]}</span></div>`).join('')}</div>`;
   if(UI.tile==='ship'){   // v2.12: orders the warehouse can pick and send complete today
     const clean=shipClean(),rows=sortBy(shipList(),'ship',{k:'prom',d:'a'});   // v2.18: toggle to drop EMB / transfer orders and contested stock
@@ -1333,11 +1333,11 @@ function renderRisk(v){
     v.innerHTML=h;return;
   }
   if(UI.tile==='embNY'){   // v2.23: EMB new year despatch dates for the sales office
-    const rows=sortBy(ny,'embNY',{k:'added',d:'a'}).sort((x,y)=>((y.promD&&y.embNY>y.promD)?1:0)-((x.promD&&x.embNY>x.promD)?1:0)),L=SET.embLead==null?10:SET.embLead;   // flagged orders (land after the promised date) first
-    h+=`<div class="sec"><h3>EMB new year dates <span class="n">${rows.length}</span><span class="r">embroidery &amp; transfer orders placed from ${fdl(embNYFrom())} · ${L} working days from the order date, shutdown ${fd(pd(SET.closeFrom))}–${fd(pd(SET.closeTo))} skipped, first despatch ${fdl(pd(SET.firstDesp))} · flagged orders first, then oldest order · <a href="javascript:void(0)" onclick="exportNyCsv()">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a></span></h3>
+    const rows=sortBy(ny,'embNY',{k:'added',d:'a'}),L=SET.embLead==null?10:SET.embLead;   // flagged orders (land after the promised date) first
+    h+=`<div class="sec"><h3>EMB new year dates – problem orders <span class="n">${rows.length}</span><span class="r">embroidery &amp; transfer orders placed from ${fdl(embNYFrom())} whose EMB despatch date is later than the Sage promised date · ${L} working days from the order date, shutdown ${fd(pd(SET.closeFrom))}–${fd(pd(SET.closeTo))} skipped, first despatch ${fdl(pd(SET.firstDesp))} · oldest order first · <a href="javascript:void(0)" onclick="exportNyCsv()">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a></span></h3>
       <div class="card" style="margin:8px 0;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Quick check:</b> order placed <input type="date" id="nyCalcIn" value="${esc(UI.nyCalc||iso(today()))}" onchange="nyCalc()" oninput="nyCalc()"> <span id="nyCalcOut"></span></div>
       <div class="card">${nyTable(rows,'embNY')}</div></div>`;
-    h+=`<div class="legend"><span><b>New year despatch</b> = ${L} working days after the order date (Sage order date, added to Sage), not counting weekends, bank holidays or the shutdown (${fd(pd(SET.closeFrom))} to ${fd(pd(SET.closeTo))}). Anything that would fall before ${fdl(pd(SET.firstDesp))} goes out on that day. Red = later than the promised date in Sage, so tell the customer or move the date.</span><span>Only orders with embroidery or a transfer still to do are listed (same detection as the embroidery &amp; transfer list). Change the dates and lead time in Settings (editor), then Publish for team.</span><span>Intercompany and on-hold orders are not listed.</span></div>`;
+    h+=`<div class="legend"><span><b>New year despatch</b> = ${L} working days after the order date (Sage order date, added to Sage), not counting weekends, bank holidays or the shutdown (${fd(pd(SET.closeFrom))} to ${fd(pd(SET.closeTo))}). Anything that would fall before ${fdl(pd(SET.firstDesp))} goes out on that day. Only <b>problem orders</b> are listed: embroidery / transfer orders (same detection as the embroidery &amp; transfer list) whose EMB despatch date is later than the promised date in Sage, so tell the customer or move the Sage date. Once the Sage date is moved the order drops off after the next paste. Change the dates and lead time in Settings (editor), then Publish for team.</span><span>Intercompany and on-hold orders are not listed.</span></div>`;
     v.innerHTML=h;nyCalc();return;
   }
   if(UI.tile==='prod10'||UI.tile==='emb10'){   // v2.2: one list in date order for the morning meeting

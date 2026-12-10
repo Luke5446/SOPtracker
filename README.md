@@ -130,6 +130,9 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.25 (10 Dec 2026) – EMB despatch date tile lists **problem orders only**:
+  EMB / transfer orders placed from the cut-off whose despatch date is later
+  than the Sage promised date. Orders already promised on or after it drop off.
 - v2.24 (10 Dec 2026) – **sales name under the order number.** Every order
   list and the order card show who put the order on in Sage (column AD of
   the paste, Sage's "created by" login). Settings → Sales names maps a login
