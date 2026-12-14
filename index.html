@@ -369,7 +369,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.25';
+const APP_VER='2.26';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -884,6 +884,7 @@ function build(){
   });
   pruneEmbX();
   computeJumps();
+  otifCapture();   // v2.26: silent OTIF log for the KPI app
 }
 
 /* ── queue jumping: stock sitting against an order that cannot go anyway ──
@@ -1623,7 +1624,7 @@ function publishTeam(){
   const pb=document.getElementById('pubBtn'),was=pb.innerHTML;
   pubBusy=true;pb.innerHTML='&#8987; Publishing&hellip;';
   const done=(ok,err)=>{pubBusy=false;pb.innerHTML=was;
-    if(ok){pb.innerHTML='&#10003; Published';setTimeout(()=>{pb.innerHTML=was},4000);DATA.pubAt=state.savedAt;EMBX_PUB=JSON.parse(JSON.stringify(EMBX));render();if(Object.keys(DUE).length)publishDueOnly()}
+    if(ok){pb.innerHTML='&#10003; Published';setTimeout(()=>{pb.innerHTML=was},4000);DATA.pubAt=state.savedAt;EMBX_PUB=JSON.parse(JSON.stringify(EMBX));render();publishOtif(tok);if(Object.keys(DUE).length)publishDueOnly()}   // v2.26: the OTIF log goes up with the data
     else publishDownload(json,'GitHub did not take the publish ('+err+').')};
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>{
@@ -1659,6 +1660,108 @@ function fetchShared(cb,localTs){
   }).catch(()=>{if(cb)cb(false)});
 }
 
+/* ── v2.26: OTIF log (silent) ───────────────────────────────────────────────
+   Nothing here is shown on this page. The editor PC keeps a log of every live
+   order it has seen in the daily paste and publishes it as otif-log.json next
+   to data.json; the Operations KPIs app reads that file and shows OTIF from
+   it. Per order: the promised date the first time the order was seen (p0 –
+   later changes to the Sage date are counted in pc but never move the
+   measure), the day it first went past that date with the reason the tracker
+   saw (lt.why, main reason first: hold / nopo / cont / po / sm / wo / emb /
+   bookin / stock / other) and whether the goods were on the shelf that day
+   (lt.st), whether the goods were on the shelf on the due day itself (ds),
+   and the day it left the live list (dn: ship = fully despatched while still
+   on the list, gone = dropped off the list since the last paste). ot = 1 when
+   it left without ever being late. Closed orders are rolled into monthly
+   totals (months[m][T|O]) once the month after they closed has ended, so the
+   file stays small; the detail for the current and previous month is kept.
+   Intercompany orders are left out. Only the editor logs; viewers do nothing. */
+const LS_OTIF='ordertracker_otif', OTIF_FILE='otif-log.json', OTIF_API='https://api.github.com/repos/'+PUB_REPO+'/contents/'+OTIF_FILE;
+let OTIF={v:1,start:null,orders:{},months:{}}, OTIF_DIRTY=false;
+(function(){if(!IS_EDITOR)return;try{const s=localStorage.getItem(LS_OTIF);if(s){const o=JSON.parse(s);if(o&&o.orders){OTIF=o;OTIF.months=OTIF.months||{}}}}catch(e){}})();
+const isoD=d=>d?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'):'';
+function otifSave(){if(!IS_EDITOR)return;try{localStorage.setItem(LS_OTIF,JSON.stringify(OTIF))}catch(e){}}
+const otifBand=e=>{const a=pd(e.od),b=pd(e.p0);if(!a||!b)return '?';const n=dayDiff(b,a);return n<=1?'nd':n<=5?'5d':n<=14?'10wd':n<=31?'1m':'1m+'};
+// the reasons an order is not out, main reason first, from the sources the tracker gave its lines
+function otifWhy(o){
+  const r=[];const live=o.lines.filter(l=>l.out>0&&!l.charge&&!l.freetext);
+  const has=f=>live.some(l=>l.sources.some(s=>f(s,l)));
+  if(o.status==='hold')r.push('hold');
+  if(o.noPO)r.push('nopo');                                                                  // bought in, nothing on order
+  if(has((s,l)=>s.t==='cont'||(s.t==='short'&&l.made&&SP.codes.has(l.base)&&!PP.codes.has(l.base))))r.push('cont');   // Clockwork container (or a container code with nothing on order)
+  if(has(s=>s.t==='po'&&!(s.via&&s.via.sources.some(x=>x.t==='wo'||x.t==='smpend'))))r.push('po');          // supplier PO still to land
+  if(has((s,l)=>s.t==='smpend'||(s.t==='short'&&l.made&&!(SP.codes.has(l.base)&&!PP.codes.has(l.base)))))r.push('sm');   // special make / made code with no works order yet
+  if(has(s=>(s.t==='wo'&&!s.embOnly)||(s.t==='po'&&s.via&&s.via.sources.some(x=>x.t==='wo'||x.t==='smpend'))))r.push('wo');   // on a works order
+  if(o.emb&&(has(s=>s.t==='wo'&&s.embOnly)||o.shipToday||o.shipBookIn))r.push('emb');     // garments here, embroidery / transfer not done
+  if(has(s=>s.t==='pipe'))r.push('bookin');                                                // made, waiting to be booked into Sage
+  if(o.shipToday&&!o.emb)r.push('stock');                                                  // everything on the shelf and still not out = stores / picking
+  if(!r.length)r.push(o.emb?'emb':'other');
+  return r;
+}
+function otifCapture(){
+  if(!IS_EDITOR||!DATA.ts||!DATA.so.length||!PP.ok||!SP.ok)return;   // only with the planner feeds read, or the reasons would be wrong
+  const d=isoD(pd(DATA.ts));if(!d)return;
+  if(!OTIF.start)OTIF.start=d;
+  const seen=new Set();let ch=false;
+  ORDERS.forEach(o=>{
+    if(o.ic)return;
+    const k=o.key,live=o.status!=='done';seen.add(k);
+    let e=OTIF.orders[k];
+    if(!e){if(!live)return;e=OTIF.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,ac:o.acct||'',od:o.added||'',p0:o.promised||'',p:o.promised||'',pc:0,fs:d,em:o.emb?1:0,np:o.noPart?1:0,lt:null,dn:null,ot:null,ds:null,u:d};ch=true}
+    if(o.promised&&o.promised!==e.p){e.p=o.promised;e.pc=(e.pc||0)+1;e.u=d;ch=true}   // the Sage date moved: counted, not followed
+    if(o.emb&&!e.em){e.em=1;ch=true}
+    if(e.ds==null&&e.p0&&d>=e.p0&&live){e.ds=o.shipToday?1:0;e.u=d;ch=true}           // were the goods on the shelf on the due day?
+    if(e.dn)return;
+    if(!live){e.dn={on:d,how:'ship'};e.ot=e.lt?0:1;e.u=d;ch=true}
+    else if(!e.lt&&e.p0&&d>e.p0){e.lt={on:d,why:otifWhy(o),st:o.shipToday?1:0,ln:o.outLines,q:o.outQty};e.u=d;ch=true}
+  });
+  Object.keys(OTIF.orders).forEach(k=>{const e=OTIF.orders[k];if(seen.has(k)||e.dn)return;e.dn={on:d,how:'gone'};e.ot=e.lt?0:1;e.u=d;ch=true});   // off the list since the last paste
+  if(otifRollup(d))ch=true;
+  if(ch){OTIF_DIRTY=true;otifSave()}
+}
+// closed orders older than last month go into the monthly totals: per company n / ot, main reason, lead-time band, EMB, due-day stock, and n / ot per customer account
+function otifRollup(d){
+  const t=pd(d),keep=isoD(new Date(t.getFullYear(),t.getMonth()-1,1)).slice(0,7);let ch=false;
+  Object.keys(OTIF.orders).forEach(k=>{const e=OTIF.orders[k];if(!e.dn||e.dn.on.slice(0,7)>=keep)return;
+    const m=e.dn.on.slice(0,7);const M=OTIF.months[m]=OTIF.months[m]||{};const c=M[e.co]=M[e.co]||{n:0,ot:0,why:{},band:{},emb:[0,0],ds:[0,0],acct:{}};
+    const ot=e.ot?1:0;c.n++;c.ot+=ot;
+    if(!ot){const w=e.lt&&e.lt.why&&e.lt.why[0]||'other';c.why[w]=(c.why[w]||0)+1;c.ds[0]++;if(e.ds===1)c.ds[1]++}
+    const b=otifBand(e);c.band[b]=c.band[b]||[0,0];c.band[b][0]++;c.band[b][1]+=ot;
+    if(e.em){c.emb[0]++;c.emb[1]+=ot}
+    const a=e.ac||'?';c.acct[a]=c.acct[a]||[0,0];c.acct[a][0]++;c.acct[a][1]+=ot;
+    delete OTIF.orders[k];ch=true});
+  return ch;
+}
+function mergeOtif(pub){   // the published log and this PC's: earliest first-seen record is the base, earliest late / closed marks win, latest promised date wins
+  if(!IS_EDITOR||!pub||!pub.orders)return;
+  if(pub.start&&(!OTIF.start||pub.start<OTIF.start))OTIF.start=pub.start;
+  Object.keys(pub.months||{}).forEach(m=>{if(!OTIF.months[m])OTIF.months[m]=pub.months[m]});
+  Object.keys(pub.orders).forEach(k=>{const a=OTIF.orders[k],b=pub.orders[k];
+    if(!a){OTIF.orders[k]=b;return}
+    const base=b.fs<a.fs?b:a,other=base===a?b:a,m=Object.assign({},base);
+    if(other.lt&&(!m.lt||other.lt.on<m.lt.on))m.lt=other.lt;
+    if(other.dn&&(!m.dn||other.dn.on<m.dn.on))m.dn=other.dn;
+    if(m.dn)m.ot=m.lt?0:1;
+    if(other.ds!=null&&m.ds==null)m.ds=other.ds;
+    if((other.u||'')>(m.u||'')){m.p=other.p;m.u=other.u}
+    m.pc=Math.max(a.pc||0,b.pc||0);m.em=a.em||b.em?1:0;
+    OTIF.orders[k]=m});
+  otifSave();
+}
+function publishOtif(tok,cb){
+  if(!IS_EDITOR||!OTIF_DIRTY||!tok){if(cb)cb(true);return}
+  const json=JSON.stringify({app:'ordertracker',file:OTIF_FILE,ver:APP_VER,v:1,start:OTIF.start,savedAt:new Date().toISOString(),n:Object.keys(OTIF.orders).length,months:OTIF.months,orders:OTIF.orders});
+  const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
+  const attempt=n=>fetch(OTIF_API+'?t='+Date.now(),{headers,cache:'no-store'})
+    .then(r=>{if(r.status===404)return {sha:null};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
+    .then(j=>{const body={message:'OTIF log published '+new Date().toISOString().slice(0,16).replace('T',' '),content:pubB64(json)};if(j.sha)body.sha=j.sha;
+      return fetch(OTIF_API,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)})})
+    .then(r=>{if((r.status===409||r.status===422)&&n<3){attempt(n+1);return}if(!r.ok)throw new Error('GitHub refused the save ('+r.status+')');OTIF_DIRTY=false;if(cb)cb(true)})
+    .catch(e=>{console.warn('OTIF log not published:',e);if(cb)cb(false)});
+  attempt(1);
+}
+function fetchOtif(){if(!IS_EDITOR)return;fetch(OTIF_FILE+'?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(j)mergeOtif(j)}).catch(()=>{})}
+
 /* ── wiring ────────────────────────────────────────────────────────────── */
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>{UI.tab=b.dataset.t;render()}));
 document.querySelectorAll('#coSeg button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#coSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');UI.co=b.dataset.co;render()}));
@@ -1668,7 +1771,7 @@ function readHash(){const m=/[#&]so=([^&]+)/.exec(location.hash);if(m){UI.find=d
 window.addEventListener('hashchange',()=>{readHash();render()});
 (function init(){
   applyMode();pubRefreshBtn();readHash();
-  refreshFeeds(true);fetchNPS();fetchBins();
+  refreshFeeds(true);fetchNPS();fetchBins();fetchOtif();   // v2.26
   // v2.14: the planner feeds were only read when the page opened, so a tab left open all day missed works orders raised
   // since (a line showed "needs a works order" while the planner had one). Re-read when the tab comes back into view
   // (if the last read is over 5 minutes old) and every 15 minutes while it is in view.

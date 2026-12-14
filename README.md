@@ -130,6 +130,17 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.26 (14 Dec 2026) – silent OTIF log for the Operations KPIs app. The editor
+  PC logs every live order from the daily paste into `otif-log.json` (published
+  with Publish for team, next to data.json): the promised date the order was
+  first seen with (later Sage date changes are counted, never followed), the
+  day it first went past that date with the reason the tracker saw (on hold /
+  no PO raised / Clockwork container / supplier PO / needs a works order / in
+  production / embroidery or transfer / awaiting Sage book-in / in stock, not
+  picked) and whether the goods were on the shelf on the due day, and the day
+  it left the live list. Closed orders roll into monthly totals once the month
+  after they closed has ended. Nothing is shown on this page; the KPI app reads
+  the file. Intercompany orders are left out; viewers log nothing.
 - v2.25 (10 Dec 2026) – EMB despatch date tile lists **problem orders only**:
   EMB / transfer orders placed from the cut-off whose despatch date is later
   than the Sage promised date. Orders already promised on or after it drop off.
