@@ -130,6 +130,13 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.27 (17 Dec 2026) – a Tibard line for a code bought from Oliver Harvey
+  (preferred supplier OLIVER, e.g. Birkenstock clogs) is now covered by **OH's
+  own supplier PO** when OH has no shelf stock, after OH's own orders take their
+  share. Before, the line showed "bought in – needs a PO" until the overnight
+  routine raised the Tibard PO on OLIVER, which only happens after the despatch
+  (SO 877532 / 877623 vs OH PO 19231). Shown as "on OH PO 19231 (Oliver Harvey's
+  PO)" with the PO's due date; the OH PO rows were already in the paste.
 - v2.26 (14 Dec 2026) – silent OTIF log for the Operations KPIs app. The editor
   PC logs every live order from the daily paste into `otif-log.json` (published
   with Publish for team, next to data.json): the promised date the order was
