@@ -293,6 +293,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
         <label>EMB new year date</label>
         <div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">Lead time <input type="number" id="sEmbLead" min="1" max="60" style="width:70px"> working days · orders from <input type="date" id="sEmbFrom"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">Closed <input type="date" id="sCloseFrom"> to <input type="date" id="sCloseTo"> · first despatch <input type="date" id="sFirstDesp"></div>
+          <div style="margin-top:8px"><label><input type="checkbox" id="sEmbHold"> Hold <b>Can ship in full today</b> until the EMB planner marks the order's embroidery / transfer job Done (v2.27)</label></div>
           <div class="h">v2.23: embroidery / transfer orders placed on or after the "orders from" date get a despatch date = lead time in working days after the order date, skipping weekends, bank holidays and the closed days. A date that lands before the first despatch day moves to it (e.g. closed 24 Dec–3 Jan, back on 4 Jan, first despatch 5 Jan).</div></div>
       </div>
     </div>
@@ -369,7 +370,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.26';
+const APP_VER='2.27';   // v2.27: Can ship held until the EMB planner (emb.json) marks the order's EMB / Transfer job Done; 'In stock, waiting on embroidery / transfer' list; EMB planner field on the order card; Settings tick to switch the hold off
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -464,6 +465,8 @@ function parseRaw(txt){
 /* ── the other apps' published data ────────────────────────────────────── */
 const PP_URL='https://luke5446.github.io/Tibard-Productionplan/data.json';
 const SP_URL='https://luke5446.github.io/Tibard-Stock-Planner/data.json';
+const EMB_URL='https://luke5446.github.io/EMBproductionplanner/emb.json', EMB_APP='https://luke5446.github.io/EMBproductionplanner/';   // v2.27: EMB planner job marks – an order with embroidery / a transfer is held off Can ship until its job is Done
+let EMB={ok:false,err:'',jobs:{},savedAt:''};
 let PP={ok:false,err:'',wos:[],codes:new Set(),smPending:new Map(),savedAt:'',sopAt:'',rows:new Map(),pipe:[],smPipe:new Map()};
 // v2.5: the planner's pipeline – a works order marked complete counts as stock until 7am the day after, the
 // same rule the planner uses (Sage's overnight routine and the next paste are assumed to carry it by then)
@@ -525,7 +528,7 @@ function saveNps(){
 }
 // v2.14: re-read the production planner and stock planner feeds; force=true always, otherwise only when the last read is over 5 minutes old
 let FEEDS_AT=0;
-function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP()}
+function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP();fetchEMB()}
 // v2.20: bin locations for the pick list, from BinFinder's stock.csv (Code, Name, Stock Location Home); read once per page open
 const BIN_URL='https://luke5446.github.io/Binfinder/stock.csv';let BINS=new Map(),BINS_ERR='';
 function fetchBins(){fetch(BIN_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(t=>{
@@ -553,6 +556,18 @@ function fetchPP(){
     build();render();
   }).catch(e=>{PP.ok=false;PP.err=e&&e.message?e.message:'could not reach it';render()});
 }
+// v2.27: the EMB planner's emb.json – jobs keyed co|SO|kind (EMB / Transfer) with actionedAt, picks, machines, doneAt
+function fetchEMB(){
+  fetch(EMB_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(s=>{
+    EMB={ok:true,err:'',jobs:s.jobs||{},savedAt:s.savedAt||''};build();render();
+  }).catch(e=>{EMB.ok=false;EMB.err=e&&e.message?e.message:'could not reach it';render()});
+}
+// state of one EMB planner job: new (not actioned yet) → actioned (works order raised) → picked → machine → done
+function embJobState(j){if(!j)return 'new';if(j.doneAt)return 'done';if((j.machines&&Object.keys(j.machines).length)||j.machine)return 'machine';if(j.picks&&Object.keys(j.picks).length)return 'picked';if(j.actionedAt)return 'actioned';return 'new'}
+const EMB_STATE={new:'not yet actioned in the EMB planner',actioned:'works order raised, waiting to pick',picked:'picked, waiting for a machine',machine:'on the machine',done:'done'};
+const machineNames=j=>{const m=j.machines&&Object.keys(j.machines).length?Object.keys(j.machines):j.machine?[j.machine]:[];return m.map(id=>/^DTF/.test(id)?id.replace('DTF2','DTF twin').replace('DTF1','DTF single'):'machine '+id).join(' + ')};
+const embStatePill=x=>{const c=x.st==='done'?'p-green':x.st==='new'?'p-grey':'p-purple';return `<span class="pill ${c}" title="${x.kind}: ${EMB_STATE[x.st]}${x.job&&x.job.doneAt?' '+fdt(x.job.doneAt):''}">${x.kind} · ${x.st==='machine'&&x.job?'on '+machineNames(x.job):x.st}</span>`};
+const embLink=o=>`<a href="${EMB_APP}#so=${encodeURIComponent(o.doc)}" target="_blank" rel="noopener" class="sm">open in EMB planner</a>`;
 function fetchSP(){
   fetch(SP_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(s=>{
     const codes=new Set();(s.rows||[]).forEach(r=>{const c=String(r.code||'').toUpperCase();if(c)codes.add(c)});
@@ -840,6 +855,14 @@ function build(){
     o.emb=o.embLines.length>0||o.trLines.length>0||o.embGarm.length>0||o.embWO||/^\s*(EMB|DTF|PRINT|OHEMB)\b/i.test(o.ref||'');   // v2.19: OH web EMB orders carry an OHEMB- customer ref
     o.addedD=pd(o.added);const nyF=embNYFrom();   // v2.23: EMB new year despatch date for embroidery / transfer orders placed from the cut-off
     o.embNY=o.emb&&o.addedD&&nyF&&o.addedD>=nyF?embNYDate(o.addedD):null;
+    // v2.27: which EMB planner jobs the order needs (EMB and/or Transfer, same keys the planner uses) and how far each has got
+    o.embKinds=[];
+    if(o.emb){const tr=o.trLines.length>0||o.embGarm.some(l=>/Transfer/.test(l.embOn))||/^\s*(DTF|PRINT)\b/i.test(o.ref||'');
+      const em=o.embLines.length>0||o.embGarm.some(l=>/EMB/.test(l.embOn))||!!o.embWO||/^\s*(EMB|OHEMB)\b/i.test(o.ref||'')||!tr;
+      if(em)o.embKinds.push('EMB');if(tr)o.embKinds.push('Transfer')}
+    o.embJobs=o.embKinds.map(k=>{const j=EMB.jobs[o.co+'|'+o.doc+'|'+k]||null;return {kind:k,job:j,st:embJobState(j)}});
+    o.embDone=o.emb&&o.embJobs.every(x=>x.st==='done');
+    o.embHold=SET.embHold!==false&&o.emb&&!o.embDone;   // held off Can ship until the EMB planner marks every job Done (Settings can switch the hold off)
     o.in10=!!o.promD&&o.promD<=horizon;   // due within the next working days, anything late included
     if(!live.length)o.status='done';
     else if(o.hold&&!SET.holdSO)o.status='hold';
@@ -878,8 +901,10 @@ function build(){
     // free stock handed out oldest promised date first, or OH shelf stock for a Tibard code bought from OH). Units on a
     // completed works order not yet booked into Sage are counted separately: the order can go once the warehouse books them in.
     const onShelf=s=>s.t==='alloc'||s.t==='stock'||s.t==='ohstock';
-    o.shipToday=o.status!=='hold'&&live.length>0&&live.every(l=>l.sources.length&&l.sources.every(onShelf));
-    o.shipBookIn=o.status!=='hold'&&live.length>0&&!o.shipToday&&live.every(l=>l.sources.length&&l.sources.every(s=>onShelf(s)||s.t==='pipe'));
+    o.stockReady=o.status!=='hold'&&live.length>0&&live.every(l=>l.sources.length&&l.sources.every(onShelf));   // v2.27: goods on the shelf (was shipToday)
+    o.shipToday=o.stockReady&&!o.embHold;   // v2.27: ...and nothing left to embroider or print – the EMB planner has marked the job Done
+    o.shipEmb=o.stockReady&&o.embHold;      // v2.27: in stock but waiting on embroidery / a transfer
+    o.shipBookIn=o.status!=='hold'&&live.length>0&&!o.stockReady&&!o.embHold&&live.every(l=>l.sources.length&&l.sources.every(s=>onShelf(s)||s.t==='pipe'));
     o.hay=(o.doc+' '+o.acctName+' '+o.acct+' '+o.ref+' '+o.user+' '+repName(o)+' '+o.lines.map(l=>l.code+' '+l.desc).join(' ')+' '+(o.texts||[]).map(x=>x.text).join(' ')+(o.noPart?" can't part ship":'')+(o.dateChg?' date change':'')).toLowerCase();
   });
   pruneEmbX();
@@ -934,7 +959,8 @@ function vis(o){
 const liveOrders=()=>ORDERS.filter(o=>o.status!=='done'&&vis(o));
 const riskOrders=()=>liveOrders().filter(o=>o.status==='late'||o.status==='risk');
 const shipNow=()=>liveOrders().filter(o=>o.shipToday);      // v2.12: can ship in full today
-const shipClean=()=>shipNow().filter(o=>!o.emb&&!o.contested);   // v2.18: ...and no EMB / transfer to do, no stock contested with another live order
+const shipClean=()=>shipNow().filter(o=>!o.emb&&!o.contested);
+const shipEmb=()=>liveOrders().filter(o=>o.shipEmb);   // v2.27: on the shelf, held for embroidery / transfer   // v2.18: ...and no EMB / transfer to do, no stock contested with another live order
 const shipList=()=>UI.shipClean?shipClean():shipNow();           // v2.18: what the Can ship tile and its CSV show
 
 // ── v2.20: warehouse pick list – tick orders on the Can ship list, print one Sage-style picking document per order ──
@@ -1079,7 +1105,7 @@ function renderHeader(){
   const live=ORDERS.filter(o=>o.status!=='done'&&!o.ic).length;
   const nd=Object.keys(DUE).length,nx=embXPending();
   const ship=ORDERS.filter(o=>o.shipToday&&!o.ic).length;   // v2.12
-  h.innerHTML=`<b>${live}</b> live orders · <b style="color:#86efac">${ship}</b> can ship in full today · Sage ${DATA.ts?fdt(DATA.ts):'?'}<br>WOs ${PP.ok?fdt(PP.savedAt):'<span style="color:#fca5a5">not read</span>'} · containers ${SP.ok?fdt(SP.savedAt):'<span style="color:#fca5a5">not read</span>'}${nd&&IS_EDITOR?` · <span style="color:#fcd34d">${nd} due date change${nd>1?'s':''} to publish</span>`:''}${nx&&IS_EDITOR?` · <span style="color:#fcd34d">${nx} expected date change${nx>1?'s':''} to publish</span>`:''}`;
+  h.innerHTML=`<b>${live}</b> live orders · <b style="color:#86efac">${ship}</b> can ship in full today · Sage ${DATA.ts?fdt(DATA.ts):'?'}<br>WOs ${PP.ok?fdt(PP.savedAt):'<span style="color:#fca5a5">not read</span>'} · containers ${SP.ok?fdt(SP.savedAt):'<span style="color:#fca5a5">not read</span>'} · EMB planner ${EMB.ok?fdt(EMB.savedAt):'<span style="color:#fca5a5">not read</span>'}${nd&&IS_EDITOR?` · <span style="color:#fcd34d">${nd} due date change${nd>1?'s':''} to publish</span>`:''}${nx&&IS_EDITOR?` · <span style="color:#fcd34d">${nx} expected date change${nx>1?'s':''} to publish</span>`:''}`;
 }
 
 // ── Find an order ──
@@ -1134,7 +1160,7 @@ function orderCard(o){
   let why='',cls='ok';
   if(o.status==='done')why='<b>Fully despatched.</b>';
   else if(o.status==='hold')why='<b>On hold in Sage.</b> Nothing is set against it until it is released.';
-  else if(o.status==='stock')why=`<b>Everything outstanding is in stock${o.contested?', but some of it is contested':''}.</b> ${fmt(o.outQty)} units on ${o.outLines} line${o.outLines>1?'s':''} can be picked now.${o.ohStock?` ${fmt(o.ohStock)} of them are Oliver Harvey stock: the warehouse picks from the OH shelf and Sage raises the Tibard PO on OLIVER after the despatch, so no PO shows yet.`:''}`;
+  else if(o.status==='stock')why=`<b>Everything outstanding is in stock${o.contested?', but some of it is contested':''}.</b> ${fmt(o.outQty)} units on ${o.outLines} line${o.outLines>1?'s':''} can be picked now.${o.shipEmb?' <b>Held for embroidery / transfer</b>: the EMB planner has not marked the job Done yet.':''}${o.ohStock?` ${fmt(o.ohStock)} of them are Oliver Harvey stock: the warehouse picks from the OH shelf and Sage raises the Tibard PO on OLIVER after the despatch, so no PO shows yet.`:''}`;
   else{
     const shorts=o.waiting.filter(l=>l.status==='short');const risky=o.waiting.filter(l=>l.status==='risk'||(l.status==='late'&&(l.unknown||(l.promD&&l.expected&&l.expected>l.promD))));
     const okWait=o.waiting.filter(l=>l.status==='covered');
@@ -1156,6 +1182,7 @@ function orderCard(o){
       <div><div class="lab">Order date (added to Sage)</div><div class="val">${fdl(pd(o.added))}</div></div>
       <div><div class="lab">Promised date</div><div class="val">${fdl(o.promD)}<span class="sm">${daysCell(o)}</span></div></div>
       ${o.embNY?`<div><div class="lab">EMB new year despatch</div><div class="val"><span style="color:${o.promD&&o.embNY>o.promD?'var(--red)':'#6d28d9'}">${fdl(o.embNY)}</span><span class="sm">${SET.embLead==null?10:SET.embLead} working days from the order date, shutdown skipped${o.promD&&o.embNY>o.promD?' · after the promised date':''}</span></div></div>`:''}
+      ${o.emb&&o.status!=='done'?`<div><div class="lab">EMB planner</div><div class="val">${o.embJobs.map(embStatePill).join(' ')}<span class="sm">${o.embDone?'embroidery / transfer done':o.embHold?'held off Can ship until Done':'hold switched off in Settings'} · ${embLink(o)}</span></div></div>`:''}
       <div><div class="lab">Expected complete</div><div class="val">${orderExp(o)}${o.expSet||(IS_EDITOR&&o.emb)?`<span class="sm">${o.expSet?`<span class="expSet">${fd(o.expSet)}</span> set at the production meeting`:'embroidery'}${expBtn(o)}</span>`:''}</div></div>
       <div><div class="lab">Outstanding</div><div class="val">${fmt(o.outQty)} of ${fmt(o.ordQty)}<span class="sm">${o.outLines} line${o.outLines===1?'':'s'} to go</span></div></div>
     </div>
@@ -1204,11 +1231,18 @@ function orderTable(list,tab){
   const tick=tab==='ship';   // v2.20: tick boxes on the Can ship list feed the pick list print
   let h=`<div class="tw"><table><thead><tr>${tick?'<th title="Tick the orders to pick"><input type="checkbox" onclick="event.stopPropagation();pickAll(this.checked)" '+(list.length&&list.every(o=>UI.pick.has(o.key))?'checked':'')+'></th>':''}${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.shipEmb?' <span class="pill p-purple" title="Goods on the shelf – held until the EMB planner marks the embroidery / transfer Done">EMB</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
 
+// v2.27: orders on the shelf but held for embroidery / transfer – with the EMB planner's progress on each job
+function embHeldTable(list){
+  if(!list.length)return '<div class="empty">Nothing held – every order with goods on the shelf has its embroidery / transfer marked Done.</div>';
+  let h=`<div class="tw"><table><thead><tr>${th('shipEmb','status','Status')}${th('shipEmb','so','Order')}${th('shipEmb','cust','Customer')}${th('shipEmb','prom','Promised')}${th('shipEmb','days','Days')}${th('shipEmb','out','To go','num')}<th>Embroidery / transfer</th><th>EMB planner</th></tr></thead><tbody>`;
+  list.forEach(o=>{h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')"><td>${pill(o.status)}${npsPill(o)}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${esc(o.ref)}</div></td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td><td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${embSummary(o)}</td><td onclick="event.stopPropagation()">${o.embJobs.map(embStatePill).join(' ')}<div>${embLink(o)}</div></td></tr>`});
+  return h+'</tbody></table></div>';
+}
 // v2.2: the two morning-meeting lists (production, embroidery) – one table, date order
 function prodSummary(o,plain){
   const parts=[];
@@ -1315,7 +1349,7 @@ function renderRisk(v){
   const ship=shipNow(),shipB=shipBookIn();   // v2.12
   const dateChg=liveOrders().filter(o=>o.dateChg),npsLate=liveOrders().filter(o=>o.npsLate);   // v2.21
   const ny=embNY();   // v2.23
-  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
+  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''}${shipEmb().length?', '+shipEmb().length+' held for EMB':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
     ['dateChg','gold',dateChg.length,`date change – part shipped, the rest lands after the promised date (${dateChg.filter(o=>o.status==='late').length} late)`],['npsLate','red',npsLate.length,`can't part ship – a PO lands ${SET.lateBy==null?7:SET.lateBy}+ days after the promised date`],
     ['prod10','navy',p10.length,`production list – next ${AH} working days + late (${p10.filter(o=>o.status==='late').length})`],['emb10','navy',e10.length,`embroidery &amp; transfer list – next ${AH} working days + late (${e10.filter(o=>o.status==='late').length})`],
     ['embNY','purple',fd(embNYDate(today())),`EMB despatch date for an order placed today${ny.length?` · <span class="nyflag">&#9888; ${ny.length} order${ny.length===1?'':'s'} promised before this lead time</span>`:''}`]];   // v2.23: the date is what sales need first; the flag says whether any order lands after its promised date
@@ -1323,8 +1357,10 @@ function renderRisk(v){
   if(UI.tile==='ship'){   // v2.12: orders the warehouse can pick and send complete today
     const clean=shipClean(),rows=sortBy(shipList(),'ship',{k:'prom',d:'a'});   // v2.18: toggle to drop EMB / transfer orders and contested stock
     h+=`<div class="sec"><h3>Can ship in full today <span class="n">${rows.length}</span><span class="r"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
+    const held=sortBy(shipEmb(),'shipEmb',{k:'prom',d:'a'});   // v2.27
+    if(held.length||!EMB.ok)h+=`<div class="sec"><h3>In stock, waiting on embroidery / transfer <span class="n">${held.length}</span><span class="r">every line is on the shelf but the EMB planner has not marked the job Done${EMB.ok?'':' · <span style="color:var(--red)">EMB planner not read – '+esc(EMB.err)+'</span>'} · <a href="javascript:void(0)" onclick="exportCsv('shipEmb')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${embHeldTable(held)}</div></div>`;
     if(shipB.length)h+=`<div class="sec"><h3>Can ship once booked in <span class="n">${shipB.length}</span><span class="r">in stock apart from units made on a completed works order that the warehouse has not booked into Sage yet · <a href="javascript:void(0)" onclick="exportCsv('shipBookIn')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${orderTable(sortBy(shipB,'shipBookIn',{k:'prom',d:'a'}),'shipBookIn')}</div></div>`;
-    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
+    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span><b>Waiting on embroidery / transfer</b> (v2.27) = the goods are here but the EMB planner has not marked the job Done, so the order is held off this list and appears in the list below with how far the job has got. Switch the hold off in Settings if the planner is not in use.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
     v.innerHTML=h;return;
   }
   if(UI.tile==='dateChg'||UI.tile==='npsLate'){   // v2.21: the two date-change lists for the sales office
@@ -1364,7 +1400,7 @@ function exportCsv(g){
   if(g==='prod10'||g==='emb10')return exportMeetCsv(g);
   if(g==='dateChg'||g==='npsLate')return exportDateCsv(g);   // v2.21
   const all=riskOrders();
-  let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookIn();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='noPOHeld')list=all.filter(o=>o.noPOHeld);else if(UI.tile==='noPONon')list=all.filter(o=>o.noPONon);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
+  let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookIn();else if(g==='shipEmb')list=shipEmb();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='noPOHeld')list=all.filter(o=>o.noPOHeld);else if(UI.tile==='noPONon')list=all.filter(o=>o.noPONon);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
   const rows=g==='ship'||g==='shipBookIn'?sortBy(list,g,{k:'prom',d:'a'}):sortBy(list.filter(o=>o.group===g),'risk-'+g,{k:'days',d:'a'});   // v2.12: ship lists are not split by type
   const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
   const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Lines to go','Qty to go','Waiting on','Expected','Type','Part ship'].map(cell).join(',')];
@@ -1372,7 +1408,7 @@ function exportCsv(g){
     const w=[];const seen=new Set();o.waiting.forEach(l=>l.sources.forEach(s=>{let k='';if(s.t==='wo')k=l.base+': '+s.ref+' due '+(s.due||'?');else if(s.t==='cont')k=l.base+': '+s.ref+' lands '+s.date;else if(s.t==='po')k=l.base+': PO '+soNo(s.po.src.doc)+' '+(s.po.src.acctName||'')+' '+(s.po.src.date||'no date');else if(s.t==='short')k=l.base+': not on order';else if(s.t==='smpend')k=l.base+': special make, no WO';if(k&&!seen.has(k)){seen.add(k);w.push(k)}}));
     lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.outLines,o.outQty,w.join(' | '),o.unknown?'unknown':iso(o.expected),GROUP_LABEL[o.group],o.noPart?'No':'Yes'].map(cell).join(','));
   });
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=(g==='ship'?(UI.shipClean?'can-ship-today-no-emb-no-clash-':'can-ship-today-'):g==='shipBookIn'?'can-ship-once-booked-in-':'late-at-risk-'+g+'-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=(g==='ship'?(UI.shipClean?'can-ship-today-no-emb-no-clash-':'can-ship-today-'):g==='shipBookIn'?'can-ship-once-booked-in-':g==='shipEmb'?'in-stock-waiting-on-emb-':'late-at-risk-'+g+'-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
 
 // ── Can jump the queue ──
@@ -1457,7 +1493,7 @@ function openSettings(){
   document.getElementById('sMade').value=SET.made.join('\n');document.getElementById('sGroups').value=SET.groups.join(', ');
   document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;document.getElementById('sLateBy').value=SET.lateBy==null?7:SET.lateBy;
   document.getElementById('sNames').value=Object.entries(SET.names||{}).map(([k,v])=>k+' = '+v).join('\n');   // v2.24
-  document.getElementById('sEmbLead').value=SET.embLead==null?10:SET.embLead;document.getElementById('sEmbFrom').value=SET.embFrom||'';document.getElementById('sCloseFrom').value=SET.closeFrom||'';document.getElementById('sCloseTo').value=SET.closeTo||'';document.getElementById('sFirstDesp').value=SET.firstDesp||'';   // v2.23
+  document.getElementById('sEmbLead').value=SET.embLead==null?10:SET.embLead;document.getElementById('sEmbFrom').value=SET.embFrom||'';document.getElementById('sCloseFrom').value=SET.closeFrom||'';document.getElementById('sCloseTo').value=SET.closeTo||'';document.getElementById('sFirstDesp').value=SET.firstDesp||'';document.getElementById('sEmbHold').checked=SET.embHold!==false;   // v2.23
   document.getElementById('setMsg').textContent='';document.getElementById('setOv').classList.add('show');
 }
 function saveSettings(){
@@ -1466,6 +1502,7 @@ function saveSettings(){
   SET.share=document.getElementById('sShare').checked;SET.holdSO=document.getElementById('sHoldSO').checked;SET.soon=Math.max(0,num(document.getElementById('sSoon').value));SET.lateBy=Math.max(0,num(document.getElementById('sLateBy').value));
   SET.names={};document.getElementById('sNames').value.split('\n').forEach(l=>{const m=l.match(/^\s*([^=]+?)\s*=\s*(.+?)\s*$/);if(m)SET.names[m[1]]=m[2]});   // v2.24
   SET.embLead=Math.max(1,num(document.getElementById('sEmbLead').value)||10);SET.embFrom=document.getElementById('sEmbFrom').value||'';SET.closeFrom=document.getElementById('sCloseFrom').value||'';SET.closeTo=document.getElementById('sCloseTo').value||'';SET.firstDesp=document.getElementById('sFirstDesp').value||'';   // v2.23
+  SET.embHold=document.getElementById('sEmbHold').checked;   // v2.27
   lsSet(LS_SET,SET);build();render();closeOv('setOv');
 }
 function clearSaved(){if(!confirm('Forget the data pasted on this PC and reload what was last published?'))return;try{localStorage.removeItem(LS_RAW);localStorage.removeItem(LS_TS)}catch(e){}RAW='';DATA={so:[],po:[],stk:[],cmt:[],ts:null};build();render();closeOv('setOv');fetchShared()}
@@ -1692,7 +1729,7 @@ function otifWhy(o){
   if(has(s=>s.t==='po'&&!(s.via&&s.via.sources.some(x=>x.t==='wo'||x.t==='smpend'))))r.push('po');          // supplier PO still to land
   if(has((s,l)=>s.t==='smpend'||(s.t==='short'&&l.made&&!(SP.codes.has(l.base)&&!PP.codes.has(l.base)))))r.push('sm');   // special make / made code with no works order yet
   if(has(s=>(s.t==='wo'&&!s.embOnly)||(s.t==='po'&&s.via&&s.via.sources.some(x=>x.t==='wo'||x.t==='smpend'))))r.push('wo');   // on a works order
-  if(o.emb&&(has(s=>s.t==='wo'&&s.embOnly)||o.shipToday||o.shipBookIn))r.push('emb');     // garments here, embroidery / transfer not done
+  if(o.emb&&(has(s=>s.t==='wo'&&s.embOnly)||o.stockReady||o.shipBookIn))r.push('emb');     // garments here, embroidery / transfer not done
   if(has(s=>s.t==='pipe'))r.push('bookin');                                                // made, waiting to be booked into Sage
   if(o.shipToday&&!o.emb)r.push('stock');                                                  // everything on the shelf and still not out = stores / picking
   if(!r.length)r.push(o.emb?'emb':'other');
@@ -1710,10 +1747,10 @@ function otifCapture(){
     if(!e){if(!live)return;e=OTIF.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,ac:o.acct||'',od:o.added||'',p0:o.promised||'',p:o.promised||'',pc:0,fs:d,em:o.emb?1:0,np:o.noPart?1:0,lt:null,dn:null,ot:null,ds:null,u:d};ch=true}
     if(o.promised&&o.promised!==e.p){e.p=o.promised;e.pc=(e.pc||0)+1;e.u=d;ch=true}   // the Sage date moved: counted, not followed
     if(o.emb&&!e.em){e.em=1;ch=true}
-    if(e.ds==null&&e.p0&&d>=e.p0&&live){e.ds=o.shipToday?1:0;e.u=d;ch=true}           // were the goods on the shelf on the due day?
+    if(e.ds==null&&e.p0&&d>=e.p0&&live){e.ds=o.stockReady?1:0;e.u=d;ch=true}           // were the goods on the shelf on the due day?
     if(e.dn)return;
     if(!live){e.dn={on:d,how:'ship'};e.ot=e.lt?0:1;e.u=d;ch=true}
-    else if(!e.lt&&e.p0&&d>e.p0){e.lt={on:d,why:otifWhy(o),st:o.shipToday?1:0,ln:o.outLines,q:o.outQty};e.u=d;ch=true}
+    else if(!e.lt&&e.p0&&d>e.p0){e.lt={on:d,why:otifWhy(o),st:o.stockReady?1:0,ln:o.outLines,q:o.outQty};e.u=d;ch=true}
   });
   Object.keys(OTIF.orders).forEach(k=>{const e=OTIF.orders[k];if(seen.has(k)||e.dn)return;e.dn={on:d,how:'gone'};e.ot=e.lt?0:1;e.u=d;ch=true});   // off the list since the last paste
   if(otifRollup(d))ch=true;
