@@ -369,7 +369,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.26';
+const APP_VER='2.27';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -686,6 +686,9 @@ function build(){
   // raises the Tibard->OH back-to-back PO afterwards. So a Tibard line with no PO is covered when OH has the stock on the
   // shelf. OH pools run first so OH's own orders take OH stock before Tibard lines do; what is left is in ohLeft.
   const ohLeft=new Map();
+  // v2.27: OH's own supplier POs for such a code (e.g. OH PO on Birkenstock) also cover Tibard lines, with what OH's own orders leave.
+  // Tibard's PO on OLIVER and OH's mirror SO only appear after the despatch, so without this the line showed "needs a PO".
+  const ohPOLeft=new Map();
   const poolKeys=[...byPool.keys()].sort((a,b)=>(a.startsWith('OLIVER HARVEY|')?0:1)-(b.startsWith('OLIVER HARVEY|')?0:1));
   poolKeys.forEach(key=>{const lines=byPool.get(key);
     lines.sort(fifo);
@@ -715,6 +718,7 @@ function build(){
     const fromOH=!!tibStk&&String(tibStk.supNo||'').trim().toUpperCase()==='OLIVER';
     let ohStock=0;if(fromOH){const r=stkFor('OLIVER HARVEY',base);ohStock=ohLeft.has(base)?ohLeft.get(base):(r&&r.free>0?r.free:0)}
     const ohStockTotal=ohStock;
+    let ohPOs=[];if(fromOH){ohPOs=ohPOLeft.has(base)?ohPOLeft.get(base):(poByCode.get(base)||[]).filter(p=>p.src.co==='OLIVER HARVEY'&&!p.src.ic).sort((a,b)=>(a.date?iso(a.date):'9999').localeCompare(b.date?iso(b.date):'9999')||a.src.doc.localeCompare(b.src.doc))}   // v2.27
     // v2.22: a back-to-back PO belongs to the order Sage raised it from, whatever that order's promised date. Reserve it for
     // its own line before the date-order pass, so an order promised sooner cannot take it (SO 874435 / PO 710150, 7 Dec 2026).
     // What the linked line does not use (stock served it) is handed back to the pool for the later lines.
@@ -738,6 +742,8 @@ function build(){
       while(need>0&&pi<pipes.length){const c=pipes[pi];const q=Math.min(c.left,need);if(q>0){c.left-=q;need-=q;src.push({t:'pipe',qty:q,ref:c.c.ref,completed:c.c.completed})}if(c.left<=0)pi++}
       // v2.10: OH shelf stock for a code Tibard buys from OH - picked from OH now, Tibard's PO on OLIVER follows the despatch
       if(need>0&&ohStock>0){const q=Math.min(ohStock,need);ohStock-=q;need-=q;src.push({t:'ohstock',qty:q})}
+      // v2.27: then OH's own supplier POs for the code, earliest date first (OH's orders were served first; see ohPOLeft)
+      for(const p of ohPOs){if(need<=0)break;if(p.left<=0)continue;const q=Math.min(p.left,need);p.left-=q;need-=q;src.push({t:'po',qty:q,po:p,viaOH:true})}
       // the back-to-back PO Sage generated from this order (v2.22: reserved above; unused units go back to the pool)
       if(b2bResv.has(ln)){b2bResv.get(ln).forEach(r=>{const q=Math.min(r.q,need);if(q>0){need-=q;src.push({t:'po',qty:q,po:r.p,b2b:true})}if(r.q>q)r.p.left+=r.q-q})}
       // works orders, oldest raised first
@@ -749,7 +755,7 @@ function build(){
       if(need>0){src.push({t:'short',qty:need});if(stockTotal>0)shortAfterStock+=need}
       ln.stockLeft=stock;
     });
-    if(scope==='OLIVER HARVEY')ohLeft.set(base,stock);   // v2.10: what OH has left after its own orders, for Tibard lines of the same code
+    if(scope==='OLIVER HARVEY'){ohLeft.set(base,stock);ohPOLeft.set(base,pos.filter(p=>!p.src.ic))}   // v2.10: what OH has left after its own orders, for Tibard lines of the same code; v2.27: its supplier POs too
     // contested: stock ran out before every order was served
     const unserved=lines.filter(ln=>ln.sources.some(s=>s.t!=='stock'&&s.t!=='alloc'&&s.t!=='mirror'&&s.t!=='pipe'&&s.t!=='ohstock'));
     if(stockTakers.length&&unserved.length){
@@ -757,7 +763,7 @@ function build(){
       const wanted=lines.filter(ln=>!ln.ic||!shared).reduce((x,l)=>x+l.out,0);
       stockTakers.forEach(ln=>{ln.contested=true;ln.contestNote=`Stock ${fmt(stockTotal)} but ${fmt(wanted)} wanted across ${lines.length} live lines; ${others.length?others.length+' other order'+(others.length>1?'s':'')+' go'+(others.length>1?'':'es')+' short':'this code runs out'}. Stock covers the oldest promised date first.`});
     }
-    POOLS.set(key,{key,base,scope,lines,stock:stockTotal,stockBits,wos,conts,pos,fromOH,ohStock:ohStockTotal});
+    POOLS.set(key,{key,base,scope,lines,stock:stockTotal,stockBits,wos,conts,pos,fromOH,ohStock:ohStockTotal,ohPOs});
   });
 
   // ── dates and status per line ──
@@ -1001,7 +1007,7 @@ function srcChip(s,ln){
     case 'smpend':return `<span class="src short"><b>${q}</b> special make – no works order yet${s.seen?' <span class="d">(seen '+fd(pd(s.seen))+')</span>':''}</span>`;
     case 'cont':return `<span class="src cont"><b>${q}</b> on ${esc(s.ref)} <span class="d">· lands ${fd(pd(s.date))}, out ${fd(s.when)}</span></span>`;
     case 'po':{const p=s.po.src;const who=p.ic?'Tibard (intercompany)':(p.acctName||p.acct||'supplier');
-      let txt=`<span class="src ${p.ic?'via':'po'}"><b>${q}</b> on PO ${esc(soNo(p.doc))}${s.b2b?' (back to back)':''} <span class="d">· ${esc(who)}${p.ic?'':' · '+(s.po.date?'due '+fd(s.po.date)+(s.overdue?' · <b>overdue</b>':''):'no date')}${s.po.isCont?' · Clockwork':''}</span></span>`;
+      let txt=`<span class="src ${p.ic?'via':'po'}"${s.viaOH?' title="Tibard buys this code from Oliver Harvey. OH has it on order from its supplier; the warehouse will pick it from the OH shelf and Sage raises the Tibard PO on OLIVER after the despatch."':''}><b>${q}</b> on ${s.viaOH?'OH ':''}PO ${esc(soNo(p.doc))}${s.b2b?' (back to back)':''}${s.viaOH?' (Oliver Harvey\'s PO)':''} <span class="d">· ${esc(who)}${p.ic?'':' · '+(s.po.date?'due '+fd(s.po.date)+(s.overdue?' · <b>overdue</b>':''):'no date')}${s.po.isCont?' · Clockwork':''}</span></span>`;
       if(s.via){const v=s.via;txt+=`<span class="src via">&rarr; Tibard SO ${esc(v.doc)}: ${v.sources.map(x=>srcChip(x,v)).join('')}</span>`}
       return txt}
     case 'short':return `<span class="src short"><b>${q}</b> not on order <span class="d">· ${ln&&ln.made?'made in house – needs a works order'+(SP.codes.has(ln.base)?' or container':''):'bought in – needs a PO'}</span></span>`;
@@ -1414,7 +1420,7 @@ function renderData(v){
   <b>Works orders</b>: production planner, ${PP.ok?'published '+fdt(PP.savedAt)+' · '+PP.wos.length+' live works orders · '+(PP.pipe.reduce((x,c)=>x+c.qty,0)+[...PP.smPipe.values()].reduce((x,a)=>x+a.reduce((y,c)=>y+c.qty,0),0))+' units completed, awaiting Sage book-in (pipeline until 7am next day) · SOP demand pasted '+fdt(PP.sopAt):'<span style="color:var(--red)">not read ('+esc(PP.err)+')</span>'}.<br>
   <b>Can't part ship</b>: ${NPS.ok?NPS.customers.length+' customers from no-part-ship.json'+(NPS.updated?' (updated '+NPS.updated+')':'')+(NPS.local?' – <span style="color:var(--amber)">list saved on this PC, not yet written to GitHub</span>':''):'<span style="color:var(--red)">not read ('+esc(NPS.err)+')</span>'} · ${liveOrders().filter(o=>o.noPart).length} live orders flagged.<br>
   <b>Containers</b>: stock planner, ${SP.ok?'published '+fdt(SP.savedAt)+' · '+SP.cPOs.map(c=>esc(c.ref)+' lands '+fd(pd(c.date))).join(', ')+(SP.nextContDate?' · next order date '+fd(pd(SP.nextContDate)):''):'<span style="color:var(--red)">not read ('+esc(SP.err)+')</span>'}.<br><br>
-  <b>Who gets the stock</b>: Sage allocation first, then free stock to the oldest promised date, then units already made on a completed works order but not yet booked into Sage (the planner's pipeline, until 7am the next day), then a special-make works order raised for the line, the back-to-back PO Sage generated from the order, live works orders (oldest raised first), containers in landing order, and purchase orders by date. Made-in-house codes${SET.share?' share Tibard, BULK and OH stock as one pool':' are per company'}; bought-in codes are per company, except that a Tibard code bought from Oliver Harvey (preferred supplier OLIVER) is covered by OH's shelf stock once OH's own orders are served, because the warehouse picks it from OH and Sage raises the Tibard PO after the despatch (v2.10). Held orders ${SET.holdSO?'count as':'do not take'} demand.<br><br>
+  <b>Who gets the stock</b>: Sage allocation first, then free stock to the oldest promised date, then units already made on a completed works order but not yet booked into Sage (the planner's pipeline, until 7am the next day), then a special-make works order raised for the line, the back-to-back PO Sage generated from the order, live works orders (oldest raised first), containers in landing order, and purchase orders by date. Made-in-house codes${SET.share?' share Tibard, BULK and OH stock as one pool':' are per company'}; bought-in codes are per company, except that a Tibard code bought from Oliver Harvey (preferred supplier OLIVER) is covered by OH's shelf stock, then OH's own supplier POs, once OH's own orders are served, because the warehouse picks it from OH and Sage raises the Tibard PO after the despatch (v2.10, v2.27). Held orders ${SET.holdSO?'count as':'do not take'} demand.<br><br>
   <b>Version</b> ${APP_VER}. Order tracker, Tibard Apps. Tomorrow: this paste is replaced by the live Sage link when the apps move on-prem.
   </div></div>`;
 }
