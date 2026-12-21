@@ -130,6 +130,15 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.29 (21 Dec 2026) – **shippable-but-not-sent log** for a warehouse KPI.
+  Each paste day, every order on the *No EMB / transfer, no stock clash* list is
+  logged with the first day it appeared. The Can ship list gains a **Shippable
+  since** column, a **Not sent – shippable before today** filter and a *Sent
+  next day – KPI* table (per paste day: clean orders, carried over from earlier
+  days, sent since the last paste, % sent within one working day, average
+  working days waited). Kept on the editor PC (`ordertracker_shiplog`) and
+  published in data.json as `shipLog`; the CSV export carries the two new
+  columns. The log only moves when the daily paste is published.
 - v2.28 (21 Dec 2026) – a logo typed into the garment line's own description
   (e.g. "Black S/S Stud Fasten Chef Jacket Sz Large + Las Iguanas Logo & (NAME /
   TITLE) In orange" on a plain stock code) now counts as embroidery, so the order
