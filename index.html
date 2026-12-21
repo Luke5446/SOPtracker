@@ -588,6 +588,7 @@ const DESC_EMB=/logo|embroid|personalis|monogram/i;
 function descEmb(l){
   if(!l||l.charge||l.transfer||l.freetext||isEmbCode(l.code))return '';
   const d=l.desc||'';if(!DESC_EMB.test(d))return '';
+  if(/screen[\s-]*print/i.test(d))return '';                    // screen printed logos are bought in printed (Luke, 21 Dec 2026) – not our EMB
   const sn=(l.stk&&l.stk.name||'').toUpperCase();
   if(DESC_EMB.test(sn))return '';                                   // stock description says logo too – a branded stock item
   const before=d.slice(0,d.search(DESC_EMB)),plus=before.lastIndexOf('+');
