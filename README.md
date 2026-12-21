@@ -130,6 +130,12 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.28 (21 Dec 2026) – a logo typed into the garment line's own description
+  (e.g. "Black S/S Stud Fasten Chef Jacket Sz Large + Las Iguanas Logo & (NAME /
+  TITLE) In orange" on a plain stock code) now counts as embroidery, so the order
+  is left out of the **No EMB / transfer, no stock clash** list and shows on the
+  embroidery list. Branded stock codes whose Sage stock description already
+  names the brand or logo (NHSP dresses, Bella Italia tees) are still plain stock.
 - v2.27 (17 Dec 2026) – a Tibard line for a code bought from Oliver Harvey
   (preferred supplier OLIVER, e.g. Birkenstock clogs) is now covered by **OH's
   own supplier PO** when OH has no shelf stock, after OH's own orders take their

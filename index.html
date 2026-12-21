@@ -369,7 +369,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.27';
+const APP_VER='2.28';
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -578,6 +578,27 @@ const txtKind=t=>/transfer|\bdtf\b|\bprint/i.test(t||'')?'Transfer':/embroid|\be
 // v2.13: which garment lines get embroidery or a transfer. Sage puts the instruction AFTER the garment: a free text line
 // (web orders: "personalisation ... logo"), a LOGO/TEXT APPLICATION charge line, or the transfer line itself. A charge or
 // transfer line is matched to the garment line(s) printed just before it by quantity; origination charges are one-off and skipped.
+// v2.28: some operators type the logo straight into the garment line's description instead of a free text line, e.g.
+// "Black S/S Stud Fasten Chef Jacket Sz Large + Las Iguanas Logo & (SANITO FERNANDES/HEAD CHEF) In orange" on a plain stock
+// code. That is embroidery to do. A branded stock code (NHSPLD9039… "+ NHSP LOGO", WAGTS… "+ WAGAMAMA LOGOS", SHAJMR220X…
+// "+ SHAKE SHACK LOGO") is not: the garment is held in stock already embroidered. Those are told apart by the brand named in
+// front of "Logo": a branded code's Sage stock description names it too ("+ NHSP", "+ WAG…"), or the code starts with it
+// (SHAke shack → SHAJ…, BIts = Bella Italia → BITS…, OH + KNoops → OHKNAPP…). A plain code (CICJ0193, AP300531, JM8700M) does neither.
+const DESC_EMB=/logo|embroid|personalis|monogram/i;
+function descEmb(l){
+  if(!l||l.charge||l.transfer||l.freetext||isEmbCode(l.code))return '';
+  const d=l.desc||'';if(!DESC_EMB.test(d))return '';
+  const sn=(l.stk&&l.stk.name||'').toUpperCase();
+  if(DESC_EMB.test(sn))return '';                                   // stock description says logo too – a branded stock item
+  const before=d.slice(0,d.search(DESC_EMB)),plus=before.lastIndexOf('+');
+  let words=((plus>=0?before.slice(plus+1):before).toUpperCase().match(/[A-Z]{3,}/g)||[]);   // the brand words in front of "Logo"
+  if(plus<0)words=words.slice(-3);
+  if(plus>=0&&words.some(w=>sn.includes(w)||new RegExp('\\+\\s*'+w.slice(0,3)).test(sn)))return '';   // brand in the stock description ("+ NHSP", "+ WAG")
+  const code=l.code.replace(/^OH/,''),ini=words.map(w=>w[0]).join('');
+  if(words.some(w=>code.startsWith(w.slice(0,2)))||(words.length>1&&code.startsWith(ini.slice(0,2))))return '';   // brand is the code prefix
+  return /transfer|\bdtf\b/i.test(d)?'Transfer':'EMB';
+}
+const descNote=l=>{const d=l.desc||'',i=d.search(/\+\s*[^+]*(logo|embroid|personalis|monogram)/i);return (i>=0?d.slice(i+1):d).trim()};
 function tagEmbLines(o){
   o.lines.forEach(l=>{l.embOn='';l.embTxt=[]});
   const items=o.lines.map(l=>({t:'ln',seq:l.seq,l})).concat((o.texts||[]).map(x=>({t:'txt',seq:x.seq,x}))).sort((a,b)=>a.seq-b.seq);
@@ -604,6 +625,7 @@ function tagEmbLines(o){
     if(isEmbCode(l.code)){if(/ORIGINATION/.test(l.code))return;apply('EMB',l.q1,(l.desc||'').replace(/^EMBROIDERY (LOGO|TEXT) (APPLICATION|ORIGINATION) CHARGE[\s-]*/i,'').trim());afterMarker=true;return}
     if(l.charge)return;
     afterMarker=false;last=l;group.unshift(l);
+    const dk=descEmb(l);if(dk)mark(l,dk,descNote(l));   // v2.28: logo typed into the garment line's own description
     pending.forEach(p=>{p.lines.push(l);p.sum+=l.q1});
     pending.filter(p=>p.sum>=p.qty).forEach(settle);pending=pending.filter(p=>p.sum<p.qty);
   });
@@ -1330,7 +1352,7 @@ function renderRisk(v){
     const clean=shipClean(),rows=sortBy(shipList(),'ship',{k:'prom',d:'a'});   // v2.18: toggle to drop EMB / transfer orders and contested stock
     h+=`<div class="sec"><h3>Can ship in full today <span class="n">${rows.length}</span><span class="r"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
     if(shipB.length)h+=`<div class="sec"><h3>Can ship once booked in <span class="n">${shipB.length}</span><span class="r">in stock apart from units made on a completed works order that the warehouse has not booked into Sage yet · <a href="javascript:void(0)" onclick="exportCsv('shipBookIn')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${orderTable(sortBy(shipB,'shipBookIn',{k:'prom',d:'a'}),'shipBookIn')}</div></div>`;
-    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
+    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, a logo typed into the garment line's description, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
     v.innerHTML=h;return;
   }
   if(UI.tile==='dateChg'||UI.tile==='npsLate'){   // v2.21: the two date-change lists for the sales office
