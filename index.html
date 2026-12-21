@@ -369,7 +369,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.30';
+const APP_VER='2.31';   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -600,8 +600,9 @@ function descEmb(l){
   return /transfer|\bdtf\b/i.test(d)?'Transfer':'EMB';
 }
 const descNote=l=>{const d=l.desc||'',i=d.search(/\+\s*[^+]*(logo|embroid|personalis|monogram)/i);return (i>=0?d.slice(i+1):d).trim()};
+const txtAll=t=>/\b(all|every|each)\b/i.test(t||'')&&!/\bas worn\b/i.test(t||'');   // v2.31: 'ALL TO HAVE MTC LOGO', 'logo on every item'
 function tagEmbLines(o){
-  o.lines.forEach(l=>{l.embOn='';l.embTxt=[]});
+  o.lines.forEach(l=>{l.embOn='';l.embTxt=[]});const allTxt=[];
   const items=o.lines.map(l=>({t:'ln',seq:l.seq,l})).concat((o.texts||[]).map(x=>({t:'txt',seq:x.seq,x}))).sort((a,b)=>a.seq-b.seq);
   let last=null,group=[],prevHit=[],pending=[],afterMarker=false;o.embUnmatched=0;
   const mark=(l,kind,note)=>{if(!l.embOn)l.embOn=kind;else if(!l.embOn.includes(kind))l.embOn=l.embOn==='EMB'?'EMB + Transfer':'EMB + Transfer';if(note&&!l.embTxt.includes(note))l.embTxt.push(note)};
@@ -620,7 +621,7 @@ function tagEmbLines(o){
   };
   const settle=p=>{const ls=p.lines.length&&p.sum===p.qty?p.lines:p.fallback.length?p.fallback:last?[last]:[];if(!ls.length){o.embUnmatched++;return}ls.forEach(g=>mark(g,p.kind,p.note));if(p.sum===p.qty){prevHit=ls;group=group.filter(g=>!ls.includes(g))}};
   items.forEach(it=>{
-    if(it.t==='txt'){const k=txtKind(it.x.text);if(k&&last)mark(last,k,it.x.text);return}
+    if(it.t==='txt'){const k=txtKind(it.x.text);if(k&&txtAll(it.x.text))allTxt.push({k,t:it.x.text});else if(k&&last)mark(last,k,it.x.text);return}   // v2.31: 'ALL to have MTC logo' = every garment on the order, not just the line above
     const l=it.l;
     if(l.transfer){apply('Transfer',l.q1,(l.desc||l.code).trim());afterMarker=true;return}
     if(isEmbCode(l.code)){if(/ORIGINATION/.test(l.code))return;apply('EMB',l.q1,(l.desc||'').replace(/^EMBROIDERY (LOGO|TEXT) (APPLICATION|ORIGINATION) CHARGE[\s-]*/i,'').trim());afterMarker=true;return}
@@ -631,6 +632,7 @@ function tagEmbLines(o){
     pending.filter(p=>p.sum>=p.qty).forEach(settle);pending=pending.filter(p=>p.sum<p.qty);
   });
   pending.forEach(settle);
+  allTxt.forEach(a=>o.lines.filter(l=>!l.charge&&!l.freetext&&!l.transfer&&!isEmbCode(l.code)).forEach(g=>mark(g,a.k,a.t)));   // v2.31 (SO 874534): a free-text line saying ALL / every / each garment applies to the whole order
 }
 // v2.2: what counts as "production" on a line – a works order, a special make with no WO yet (also through the Tibard order
 // an OH order is bought from), or a made-in-house code with nothing on order that is not a Clockwork container code
