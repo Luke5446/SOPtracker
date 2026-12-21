@@ -130,6 +130,10 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.30 (21 Dec 2026) – the **Can ship once booked in** list (and its CSV) now
+  follows the *No EMB / transfer, no stock clash* tick, so an embroidery order
+  whose EMB works order is complete but not yet booked into Sage (e.g. OH 118813)
+  no longer appears under the No EMB view.
 - v2.29 (21 Dec 2026) – **shippable-but-not-sent log** for a warehouse KPI.
   Each paste day, every order on the *No EMB / transfer, no stock clash* list is
   logged with the first day it appeared. The Can ship list gains a **Shippable
