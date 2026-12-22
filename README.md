@@ -37,6 +37,16 @@ orders left out.
   waiting on and whether the next delivery of the code backfills it in time.
   Nothing here changes Sage; it is for the sales office to decide.
 - **All live orders** – every live order with its status and expected date.
+- **Despatched today** (v2.32) – orders and units despatched so far today,
+  paste by paste, with a rolling daily history and CSV export. Each paste is
+  compared with the paste before: an order counts as despatched when its Sage
+  despatched quantity went up or it left the live list (a cancelled order
+  leaves the list the same way). Sage has no pick record, so "allocated,
+  waiting" (stock Sage holds against a live line) is the nearest thing to
+  picked. The first paste of a day before 10:00 is the starting point; what
+  moved overnight is added to the day before. Published as
+  `despatch-log.json` when Publish for team is pressed; the phone widget and
+  the KPI app can read that file.
 - **Data** – where each feed came from and when.
 
 ## Data
@@ -130,6 +140,14 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.32 (22 Dec 2026) – **Despatched today** tab and `despatch-log.json`.
+  Every paste on an editor PC is compared with the one before it to count the
+  orders and garment units despatched since (charge lines and intercompany
+  orders left out), with running totals per paste, a 120-day daily history and
+  the stock allocated in Sage but not yet despatched. The log is kept on the
+  editor PC (`ordertracker_desplog`) and published next to data.json; the PC
+  reads the published copy before each paste, so two PCs pasting share one
+  count. Seeded with 17, 18 and 21 Dec from the published pastes.
 - v2.30 (21 Dec 2026) – the **Can ship once booked in** list (and its CSV) now
   follows the *No EMB / transfer, no stock clash* tick, so an embroidery order
   whose EMB works order is complete but not yet booked into Sage (e.g. OH 118813)

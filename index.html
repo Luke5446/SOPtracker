@@ -218,6 +218,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
   <button data-t="risk">Late &amp; at risk<span class="n" id="n-risk">0</span></button>
   <button data-t="jump">Can jump the queue<span class="n" id="n-jump">0</span></button>
   <button data-t="all">All live orders<span class="n" id="n-all">0</span></button>
+  <button data-t="desp">Despatched today<span class="n" id="n-desp">0</span></button>
   <button data-t="data">Data</button>
 </nav>
 
@@ -369,7 +370,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.31';   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
+const APP_VER='2.32';   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -1101,8 +1102,10 @@ function render(){
   document.getElementById('n-risk').textContent=live.filter(o=>o.status==='late'||o.status==='risk').length;
   document.getElementById('n-all').textContent=live.length;
   document.getElementById('n-jump').textContent=JUMPS.filter(j=>!j.order.ic).length;
-  document.getElementById('filters').style.display=(UI.tab==='find'||UI.tab==='data')?'none':'';
+  document.getElementById('filters').style.display=(UI.tab==='find'||UI.tab==='data'||UI.tab==='desp')?'none':'';
+  {const dd=DESP.days[isoD(today())];document.getElementById('n-desp').textContent=dd?dd.o:0}   // v2.32
   const v=document.getElementById('view');
+  if(UI.tab==='desp'){renderDesp(v);return}   // v2.32: the despatch log has its own published file
   if(!DATA.so.length&&UI.tab!=='data'){v.innerHTML=`<div class="card"><div class="empty"><b>No data yet</b>${IS_EDITOR?'Press <b>Paste today\'s data</b> and paste the Order tracker query output.':'Nothing has been published yet. The sales manager pastes the day\'s Sage data and presses Publish for team.'}</div></div>`;return}
   if(UI.tab==='find')renderFind(v);else if(UI.tab==='risk')renderRisk(v);else if(UI.tab==='jump')renderJump(v);else if(UI.tab==='all')renderAll(v);else renderData(v);
 }
@@ -1484,7 +1487,8 @@ function loadPaste(){
   const ts=new Date().toISOString();
   let kept=true;
   try{localStorage.setItem(LS_RAW,raw);localStorage.setItem(LS_TS,ts)}catch(e){kept=false;try{localStorage.removeItem(LS_RAW)}catch(x){}}
-  applyRaw(raw,ts);closeOv('pasteOv');refreshFeeds(true);   // v2.14: a paste also re-reads the planners, so a works order raised since the page opened is seen
+  applyRaw(raw,ts);closeOv('pasteOv');refreshFeeds(true);
+  fetchDesp(()=>{if(despCapture())render()});   // v2.32: read the published despatch log first (another PC may have pasted since), then add this paste to it   // v2.14: a paste also re-reads the planners, so a works order raised since the page opened is seen
   m.className='msg ok';m.textContent='';
   if(!kept)alert('Loaded '+r.so.length+' sales order lines, but the paste is too big for this browser to keep between sessions.\n\nPublish for team now; the published copy is what everyone (and this PC, next time) will read.');
 }
@@ -1660,7 +1664,7 @@ function publishTeam(){
   const pb=document.getElementById('pubBtn'),was=pb.innerHTML;
   pubBusy=true;pb.innerHTML='&#8987; Publishing&hellip;';
   const done=(ok,err)=>{pubBusy=false;pb.innerHTML=was;
-    if(ok){pb.innerHTML='&#10003; Published';setTimeout(()=>{pb.innerHTML=was},4000);DATA.pubAt=state.savedAt;EMBX_PUB=JSON.parse(JSON.stringify(EMBX));render();publishOtif(tok);if(Object.keys(DUE).length)publishDueOnly()}   // v2.26: the OTIF log goes up with the data
+    if(ok){pb.innerHTML='&#10003; Published';setTimeout(()=>{pb.innerHTML=was},4000);DATA.pubAt=state.savedAt;EMBX_PUB=JSON.parse(JSON.stringify(EMBX));render();publishOtif(tok,()=>publishDesp(tok));if(Object.keys(DUE).length)publishDueOnly()}   // v2.26: the OTIF log goes up with the data
     else publishDownload(json,'GitHub did not take the publish ('+err+').')};
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>{
@@ -1859,6 +1863,119 @@ function publishOtif(tok,cb){
 }
 function fetchOtif(){if(!IS_EDITOR)return;fetch(OTIF_FILE+'?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(j)mergeOtif(j)}).catch(()=>{})}
 
+/* ── v2.32: despatch log – picked and despatched through the day ────────────
+   Every paste on an editor PC is compared with the paste before it. An order
+   whose despatched quantity went up, or that has left the live list, counts
+   as despatched since that paste (a cancelled order leaves the list the same
+   way and cannot be told apart). "Picked" is what Sage has allocated on live
+   lines right now - Tibard allocates at the point of despatch, so allocated
+   stock is goods picked and waiting for the despatch note. Charge lines
+   (logo application, carriage) and intercompany orders are left out.
+   The first paste of a day before DESP_CUT is the day's starting point: what
+   moved since the last paste of the day before is added to that earlier day.
+   Kept as DESP on the editor PC (LS_DESP) and published as despatch-log.json
+   next to data.json, small enough for a phone widget and the KPI app to read.
+   days[d] = {o,c,u: orders with a despatch / orders completed / units,
+   T,O: the same three per company, pk: [orders, units] picked and waiting at
+   the last paste, p: one row per paste [time, o, c, u, picked orders, picked
+   units] (running totals), k / kc: the order keys behind o and c (recent days
+   only). last = the newest paste's time and its per-order snapshot
+   {key: [despatched, outstanding, allocated]}.                             */
+const LS_DESP='ordertracker_desplog', DESP_FILE='despatch-log.json', DESP_API='https://api.github.com/repos/'+PUB_REPO+'/contents/'+DESP_FILE, DESP_CUT='10:00', DESP_KEEP=120;
+let DESP=IS_EDITOR?lsGet(LS_DESP,null):null, DESP_DIRTY=false;if(!DESP||typeof DESP!=='object'||!DESP.days)DESP={v:1,last:null,days:{}};
+function despSave(){if(IS_EDITOR)lsSet(LS_DESP,DESP)}
+const despHM=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const despR=n=>Math.round(n*100)/100;
+// one entry per order on the paste: garment units despatched, outstanding and allocated (picked)
+function despSnap(){
+  const snap={};
+  ORDERS.forEach(o=>{if(o.ic)return;let d=0,out=0,a=0;
+    o.lines.forEach(l=>{if(l.charge||l.freetext)return;d+=l.q2;out+=l.out;a+=l.alloc});
+    snap[(o.co==='TIBARD'?'T':'O')+o.doc]=[despR(d),despR(out),despR(a)]});
+  return snap;
+}
+// what was despatched between two snapshots: k = orders with a despatch, kc = of those, orders now complete, u = units per company
+function despDiff(prev,cur){
+  const r={k:[],kc:[],u:{T:0,O:0}};
+  Object.keys(prev).forEach(k=>{const p=prev[k],c=cur[k];
+    if(!c){if(p[1]>0){r.k.push(k);r.kc.push(k);r.u[k[0]]+=p[1]}return}            // gone from the live list: the rest went
+    const du=c[0]-p[0];if(du>0){r.k.push(k);r.u[k[0]]+=du;if(c[1]<=0&&p[1]>0)r.kc.push(k)}});
+  Object.keys(cur).forEach(k=>{if(prev[k])return;const c=cur[k];if(c[0]>0){r.k.push(k);r.u[k[0]]+=c[0];if(c[1]<=0)r.kc.push(k)}});   // raised and part sent between two pastes
+  return r;
+}
+const despDay=d=>DESP.days[d]=DESP.days[d]||{o:0,c:0,u:0,T:[0,0,0],O:[0,0,0],pk:[0,0],p:[],k:[],kc:[]};
+function despAdd(day,r){
+  day.k=day.k||[];day.kc=day.kc||[];
+  r.k.forEach(k=>{if(!day.k.includes(k))day.k.push(k)});r.kc.forEach(k=>{if(!day.kc.includes(k))day.kc.push(k)});
+  ['T','O'].forEach(co=>{day[co][2]=despR(day[co][2]+r.u[co]);day[co][0]=day.k.filter(k=>k[0]===co).length;day[co][1]=day.kc.filter(k=>k[0]===co).length});
+  day.o=day.T[0]+day.O[0];day.c=day.T[1]+day.O[1];day.u=despR(day.T[2]+day.O[2]);
+}
+function despCapture(){
+  if(!IS_EDITOR||!DATA.ts||!DATA.so.length)return false;
+  const ts=DATA.ts,prev=DESP.last;if(prev&&ts<=prev.ts)return false;
+  const d=isoD(new Date(ts)),hm=despHM(ts),snap=despSnap();
+  const pk=[0,0];Object.keys(snap).forEach(k=>{if(snap[k][2]>0){pk[0]++;pk[1]=despR(pk[1]+snap[k][2])}});
+  const day=despDay(d);
+  if(prev&&prev.snap){
+    const pday=isoD(new Date(prev.ts));
+    if(pday===d||hm>=DESP_CUT){if(wdBetween(pday,d)<=1)despAdd(day,despDiff(prev.snap,snap))}   // a gap of more than one working day is not counted: it would pile days of despatches onto one
+    else if(wdBetween(pday,d)<=1&&DESP.days[pday]){const y=DESP.days[pday];despAdd(y,despDiff(prev.snap,snap));y.p.push(['after',y.o,y.c,y.u,0,0]);y.pk=[0,0]}   // early first paste: what moved overnight closes the day before
+  }
+  day.pk=pk;day.p.push([hm,day.o,day.c,day.u,pk[0],pk[1]]);if(day.p.length>60)day.p.splice(1,day.p.length-60);
+  DESP.last={ts,snap};
+  const keep=isoD(addDays(today(),-DESP_KEEP)),keepK=isoD(addDays(today(),-7));
+  Object.keys(DESP.days).forEach(k=>{if(k<keep)delete DESP.days[k];else if(k<keepK){delete DESP.days[k].k;delete DESP.days[k].kc}});
+  DESP_DIRTY=true;despSave();return true;
+}
+// the published log is the shared one: whichever copy holds the newest paste wins (viewers always take the published copy)
+function mergeDesp(pub){
+  if(!pub||typeof pub!=='object'||!pub.days)return;
+  if(!IS_EDITOR||!DESP.last||(pub.last&&pub.last.ts>DESP.last.ts)){DESP={v:1,last:pub.last||null,days:pub.days};despSave()}
+}
+function fetchDesp(cb){fetch(DESP_FILE+'?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j)mergeDesp(j);if(cb)cb()}).catch(()=>{if(cb)cb()})}
+function publishDesp(tok,cb){
+  if(!IS_EDITOR||!DESP_DIRTY||!tok){if(cb)cb(true);return}
+  const json=JSON.stringify({app:'ordertracker',file:DESP_FILE,ver:APP_VER,v:1,savedAt:new Date().toISOString(),days:DESP.days,last:DESP.last});
+  const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
+  const attempt=n=>fetch(DESP_API+'?t='+Date.now(),{headers,cache:'no-store'})
+    .then(r=>{if(r.status===404)return {sha:null};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
+    .then(j=>{const body={message:'Despatch log published '+new Date().toISOString().slice(0,16).replace('T',' '),content:pubB64(json)};if(j.sha)body.sha=j.sha;
+      return fetch(DESP_API,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)})})
+    .then(r=>{if((r.status===409||r.status===422)&&n<3){attempt(n+1);return}if(!r.ok)throw new Error('GitHub refused the save ('+r.status+')');DESP_DIRTY=false;if(cb)cb(true)})
+    .catch(e=>{console.warn('Despatch log not published:',e);if(cb)cb(false)});
+  attempt(1);
+}
+// ── Despatch tab ──
+const despN=n=>(Math.round(n*10)/10).toLocaleString('en-GB');
+function renderDesp(v){
+  const days=Object.keys(DESP.days).sort();
+  if(!days.length){v.innerHTML=`<div class="card"><div class="empty"><b>No despatch log yet</b>The count starts with the next paste${IS_EDITOR?'':' the sales office publishes'}. Each paste after that adds what was despatched since the one before.</div></div>`;return}
+  const td=isoD(today()),d=DESP.days[td]?td:days[days.length-1],x=DESP.days[d],isToday=d===td;
+  const lastP=x.p.filter(p=>p[0]!=='after').slice(-1)[0];
+  const when=isToday?'today':fd(pd(d));
+  let h=`<div class="tiles">
+    <div class="tile green" style="cursor:default"><b>${x.o}</b><span>orders despatched ${when}<br>Tibard ${x.T[0]} · OH ${x.O[0]}</span></div>
+    <div class="tile green" style="cursor:default"><b>${despN(x.u)}</b><span>units despatched ${when}<br>Tibard ${despN(x.T[2])} · OH ${despN(x.O[2])}</span></div>
+    <div class="tile steel" style="cursor:default"><b>${x.c}</b><span>of those orders completed<br>${x.o-x.c} part sent</span></div>
+    <div class="tile gold" style="cursor:default"><b>${x.pk[0]}</b><span>orders allocated in Sage, not yet despatched<br>${despN(x.pk[1])} units picked or held for an order</span></div>
+    <div class="tile navy" style="cursor:default"><b>${lastP?lastP[0]:'–'}</b><span>last paste${isToday?'':' on '+fd(pd(d))}<br>${x.p.filter(p=>p[0]!=='after').length} paste${x.p.length===1?'':'s'} that day</span></div></div>`;
+  h+=`<div class="sec"><h3>${isToday?'Today':fd(pd(d))} paste by paste <span class="r">running totals · <b>despatched</b> = Sage despatched quantity went up, or the order left the live list, since the paste before · <b>allocated</b> = stock Sage holds against a live line (picked, waiting for the despatch note)</span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Paste</th><th class="num">Orders despatched</th><th class="num">Completed</th><th class="num">Units despatched</th><th class="num">Units since paste before</th><th class="num">Allocated, waiting – orders</th><th class="num">Allocated, waiting – units</th></tr></thead><tbody>`;
+  x.p.slice().reverse().forEach((p,i,a)=>{const before=a[i+1];const du=despR(p[3]-(before?before[3]:0));
+    h+=`<tr><td>${p[0]==='after'?'After last paste <span class="sm">(seen next morning)</span>':p[0]}</td><td class="num">${p[1]}</td><td class="num">${p[2]}</td><td class="num">${despN(p[3])}</td><td class="num"${du>0?' style="color:var(--green);font-weight:700"':''}>${before?(du>0?'+':'')+despN(du):'<span class="sm">start</span>'}</td><td class="num">${p[0]==='after'?'–':p[4]}</td><td class="num">${p[0]==='after'?'–':despN(p[5])}</td></tr>`});
+  h+='</tbody></table></div></div></div>';
+  const hist=days.slice(-30).reverse(),mx=Math.max(1,...hist.map(k=>DESP.days[k].u));
+  h+=`<div class="sec"><h3>Rolling history <span class="n">${days.length}</span><span class="r">last 30 paste days · the first paste of a day before ${DESP_CUT} is the starting point, anything that moved overnight is added to the day before · <a href="javascript:void(0)" onclick="exportDesp()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Day</th><th class="num">Orders despatched</th><th class="num">Completed</th><th class="num">Units</th><th style="width:28%"></th><th class="num">Tibard orders / units</th><th class="num">OH orders / units</th><th class="num">Pastes</th></tr></thead><tbody>`;
+  hist.forEach(k=>{const y=DESP.days[k];
+    h+=`<tr><td>${pd(k).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}${k===td?' <span class="sm">so far</span>':''}</td><td class="num"><b>${y.o}</b></td><td class="num">${y.c}</td><td class="num">${despN(y.u)}</td><td><div style="height:10px;border-radius:5px;background:var(--steel);width:${Math.max(y.u?2:0,Math.round(100*y.u/mx))}%"></div></td><td class="num">${y.T[0]} / ${despN(y.T[2])}</td><td class="num">${y.O[0]} / ${despN(y.O[2])}</td><td class="num">${y.p.filter(p=>p[0]!=='after').length}</td></tr>`});
+  v.innerHTML=h+'</tbody></table></div></div></div>';
+}
+function exportDesp(){
+  const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const lines=[['Day','Orders despatched','Orders completed','Units despatched','Tibard orders','Tibard units','OH orders','OH units','Pastes','Picked waiting at last paste (orders)','Picked waiting at last paste (units)'].map(cell).join(',')];
+  Object.keys(DESP.days).sort().forEach(k=>{const y=DESP.days[k];lines.push([k,y.o,y.c,y.u,y.T[0],y.T[2],y.O[0],y.O[2],y.p.filter(p=>p[0]!=='after').length,y.pk[0],y.pk[1]].map(cell).join(','))});
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}));a.download='despatch-log-'+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+}
+
 /* ── wiring ────────────────────────────────────────────────────────────── */
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>{UI.tab=b.dataset.t;render()}));
 document.querySelectorAll('#coSeg button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#coSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');UI.co=b.dataset.co;render()}));
@@ -1869,11 +1986,12 @@ window.addEventListener('hashchange',()=>{readHash();render()});
 (function init(){
   applyMode();pubRefreshBtn();readHash();
   refreshFeeds(true);fetchNPS();fetchBins();fetchOtif();   // v2.26
+  fetchDesp(()=>{if(UI.tab==='desp')render();else{const dd=DESP.days[isoD(today())];document.getElementById('n-desp').textContent=dd?dd.o:0}});   // v2.32
   // v2.14: the planner feeds were only read when the page opened, so a tab left open all day missed works orders raised
   // since (a line showed "needs a works order" while the planner had one). Re-read when the tab comes back into view
   // (if the last read is over 5 minutes old) and every 15 minutes while it is in view.
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshFeeds()});
-  setInterval(()=>{if(document.visibilityState==='visible')refreshFeeds()},15*60*1000);
+  setInterval(()=>{if(document.visibilityState==='visible'){refreshFeeds();if(!IS_EDITOR||!DESP_DIRTY)fetchDesp(()=>{if(UI.tab==='desp')render()})}},15*60*1000);
   if(IS_EDITOR){
     const raw=localStorage.getItem(LS_RAW);
     if(raw)applyRaw(raw,localStorage.getItem(LS_TS));else render();
