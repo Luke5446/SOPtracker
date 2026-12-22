@@ -370,7 +370,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.32';   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
+const APP_VER='2.33';   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -1871,8 +1871,8 @@ function fetchOtif(){if(!IS_EDITOR)return;fetch(OTIF_FILE+'?t='+Date.now()).then
    lines right now - Tibard allocates at the point of despatch, so allocated
    stock is goods picked and waiting for the despatch note. Charge lines
    (logo application, carriage) and intercompany orders are left out.
-   The first paste of a day before DESP_CUT is the day's starting point: what
-   moved since the last paste of the day before is added to that earlier day.
+   Anything that moved after the last paste of a day (about 16:30, after
+   despatch) counts to the next paste day, at its first paste (v2.33).
    Kept as DESP on the editor PC (LS_DESP) and published as despatch-log.json
    next to data.json, small enough for a phone widget and the KPI app to read.
    days[d] = {o,c,u: orders with a despatch / orders completed / units,
@@ -1881,7 +1881,7 @@ function fetchOtif(){if(!IS_EDITOR)return;fetch(OTIF_FILE+'?t='+Date.now()).then
    units] (running totals), k / kc: the order keys behind o and c (recent days
    only). last = the newest paste's time and its per-order snapshot
    {key: [despatched, outstanding, allocated]}.                             */
-const LS_DESP='ordertracker_desplog', DESP_FILE='despatch-log.json', DESP_API='https://api.github.com/repos/'+PUB_REPO+'/contents/'+DESP_FILE, DESP_CUT='10:00', DESP_KEEP=120;
+const LS_DESP='ordertracker_desplog', DESP_FILE='despatch-log.json', DESP_API='https://api.github.com/repos/'+PUB_REPO+'/contents/'+DESP_FILE, DESP_KEEP=120;
 let DESP=IS_EDITOR?lsGet(LS_DESP,null):null, DESP_DIRTY=false;if(!DESP||typeof DESP!=='object'||!DESP.days)DESP={v:1,last:null,days:{}};
 function despSave(){if(IS_EDITOR)lsSet(LS_DESP,DESP)}
 const despHM=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -1918,8 +1918,7 @@ function despCapture(){
   const day=despDay(d);
   if(prev&&prev.snap){
     const pday=isoD(new Date(prev.ts));
-    if(pday===d||hm>=DESP_CUT){if(wdBetween(pday,d)<=1)despAdd(day,despDiff(prev.snap,snap))}   // a gap of more than one working day is not counted: it would pile days of despatches onto one
-    else if(wdBetween(pday,d)<=1&&DESP.days[pday]){const y=DESP.days[pday];despAdd(y,despDiff(prev.snap,snap));y.p.push(['after',y.o,y.c,y.u,0,0]);y.pk=[0,0]}   // early first paste: what moved overnight closes the day before
+    if(wdBetween(pday,d)<=1)despAdd(day,despDiff(prev.snap,snap));   // v2.33: whatever moved since the last paste counts to this paste's day (the last paste of a day is after despatch, about 16:30). A gap of more than one working day is not counted: it would pile days of despatches onto one
   }
   day.pk=pk;day.p.push([hm,day.o,day.c,day.u,pk[0],pk[1]]);if(day.p.length>60)day.p.splice(1,day.p.length-60);
   DESP.last={ts,snap};
@@ -1964,7 +1963,7 @@ function renderDesp(v){
     h+=`<tr><td>${p[0]==='after'?'After last paste <span class="sm">(seen next morning)</span>':p[0]}</td><td class="num">${p[1]}</td><td class="num">${p[2]}</td><td class="num">${despN(p[3])}</td><td class="num"${du>0?' style="color:var(--green);font-weight:700"':''}>${before?(du>0?'+':'')+despN(du):'<span class="sm">start</span>'}</td><td class="num">${p[0]==='after'?'–':p[4]}</td><td class="num">${p[0]==='after'?'–':despN(p[5])}</td></tr>`});
   h+='</tbody></table></div></div></div>';
   const hist=days.slice(-30).reverse(),mx=Math.max(1,...hist.map(k=>DESP.days[k].u));
-  h+=`<div class="sec"><h3>Rolling history <span class="n">${days.length}</span><span class="r">last 30 paste days · the first paste of a day before ${DESP_CUT} is the starting point, anything that moved overnight is added to the day before · <a href="javascript:void(0)" onclick="exportDesp()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Day</th><th class="num">Orders despatched</th><th class="num">Completed</th><th class="num">Units</th><th style="width:28%"></th><th class="num">Tibard orders / units</th><th class="num">OH orders / units</th><th class="num">Pastes</th></tr></thead><tbody>`;
+  h+=`<div class="sec"><h3>Rolling history <span class="n">${days.length}</span><span class="r">last 30 paste days · anything despatched after the last paste of a day counts to the next day · <a href="javascript:void(0)" onclick="exportDesp()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Day</th><th class="num">Orders despatched</th><th class="num">Completed</th><th class="num">Units</th><th style="width:28%"></th><th class="num">Tibard orders / units</th><th class="num">OH orders / units</th><th class="num">Pastes</th></tr></thead><tbody>`;
   hist.forEach(k=>{const y=DESP.days[k];
     h+=`<tr><td>${pd(k).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}${k===td?' <span class="sm">so far</span>':''}</td><td class="num"><b>${y.o}</b></td><td class="num">${y.c}</td><td class="num">${despN(y.u)}</td><td><div style="height:10px;border-radius:5px;background:var(--steel);width:${Math.max(y.u?2:0,Math.round(100*y.u/mx))}%"></div></td><td class="num">${y.T[0]} / ${despN(y.T[2])}</td><td class="num">${y.O[0]} / ${despN(y.O[2])}</td><td class="num">${y.p.filter(p=>p[0]!=='after').length}</td></tr>`});
   v.innerHTML=h+'</tbody></table></div></div></div>';

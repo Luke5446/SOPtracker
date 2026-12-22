@@ -43,8 +43,8 @@ orders left out.
   despatched quantity went up or it left the live list (a cancelled order
   leaves the list the same way). Sage has no pick record, so "allocated,
   waiting" (stock Sage holds against a live line) is the nearest thing to
-  picked. The first paste of a day before 10:00 is the starting point; what
-  moved overnight is added to the day before. Published as
+  picked. Anything despatched after the last paste of a day (about 16:30)
+  counts to the following day. Published as
   `despatch-log.json` when Publish for team is pressed; the phone widget and
   the KPI app can read that file.
 - **Data** – where each feed came from and when.
@@ -140,6 +140,10 @@ orders, containers) and nothing else.
 
 ## Changelog
 
+- v2.33 (22 Dec 2026) – despatch log: anything despatched after the day's
+  last paste now counts to the **following day** (the last paste is about
+  16:30, after despatch; the warehouse starts 8:30 and the first paste is 9:00).
+  The 10:00 cut-off is gone and the seeded history is rebuilt on the new rule.
 - v2.32 (22 Dec 2026) – **Despatched today** tab and `despatch-log.json`.
   Every paste on an editor PC is compared with the one before it to count the
   orders and garment units despatched since (charge lines and intercompany
