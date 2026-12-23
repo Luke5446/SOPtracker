@@ -371,7 +371,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.34';   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
+const APP_VER='2.35';   // v2.35 (23 Dec 2026): Sent next day KPI fixed – an order is counted sent once (a page reload could count it again until the next publish), the capture ignores the search / company filters, the wait runs to the paste where the order went, and the 22-23 Dec log is repaired   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
@@ -1410,7 +1410,7 @@ function exportCsv(g){
   const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Lines to go','Qty to go','Waiting on','Expected','Type','Part ship','Shippable since','Working days waiting'].map(cell).join(',')];
   rows.forEach(o=>{
     const w=[];const seen=new Set();o.waiting.forEach(l=>l.sources.forEach(s=>{let k='';if(s.t==='wo')k=l.base+': '+s.ref+' due '+(s.due||'?');else if(s.t==='cont')k=l.base+': '+s.ref+' lands '+s.date;else if(s.t==='po')k=l.base+': PO '+soNo(s.po.src.doc)+' '+(s.po.src.acctName||'')+' '+(s.po.src.date||'no date');else if(s.t==='short')k=l.base+': not on order';else if(s.t==='smpend')k=l.base+': special make, no WO';if(k&&!seen.has(k)){seen.add(k);w.push(k)}}));
-    lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.outLines,o.outQty,w.join(' | '),o.unknown?'unknown':iso(o.expected),GROUP_LABEL[o.group],o.noPart?'No':'Yes'].concat(g==='ship'?(e=>e?[e.fs,shipWait(e)]:['',''])(SHIP.orders[o.key]):['','']).map(cell).join(','));
+    lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.outLines,o.outQty,w.join(' | '),o.unknown?'unknown':iso(o.expected),GROUP_LABEL[o.group],o.noPart?'No':'Yes'].concat(g==='ship'?(e=>e?[e.fs,wdBetween(e.fs,pasteDay())]:['',''])(SHIP.orders[o.key]):['','']).map(cell).join(','));
   });
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=(g==='ship'?(UI.shipClean?'can-ship-today-no-emb-no-clash-':'can-ship-today-'):g==='shipBookIn'?'can-ship-once-booked-in-':'late-at-risk-'+g+'-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
@@ -1711,34 +1711,41 @@ function fetchShared(cb,localTs){
    gone since the last paste, wd = their working days waited (sum).
    Kept as SHIP on the editor PC (LS_SHIP) and published in data.json as
    `shipLog`, so viewers see it; the KPI app can read the same file.       */
-let SHIP=IS_EDITOR?lsGet(LS_SHIP,null):null;if(!SHIP||typeof SHIP!=='object'||!SHIP.orders)SHIP={v:1,orders:{},days:{}};SHIP.days=SHIP.days||{};
+let SHIP=IS_EDITOR?lsGet(LS_SHIP,null):null;if(!SHIP||typeof SHIP!=='object'||!SHIP.orders)SHIP={v:2,orders:{},days:{},gone:{}};SHIP.days=SHIP.days||{};SHIP.gone=SHIP.gone||{};shipRepair(SHIP);
+function shipRepair(s){   // v2.35: one-off repair of the v1 log. 22 Dec 2026 "sent 99" was the same 11 orders counted nine times (each page reload merged them back from the published log, see mergeShip);
+  if(!s||s.v>=2)return;s.v=2;s.gone=s.gone||{};   // 23 Dec 14:05 was captured with a search filter on, so the day read 0 shippable. Waits re-stated to the new rule (working days from first seen to the paste where the order went).
+  const a=s.days&&s.days['2026-12-22'];if(a&&a.sent===99){a.sent=11;a.wd=11;a.wd2=11}
+  const b=s.days&&s.days['2026-12-23'];if(b&&b.sent===81&&b.wd===47){b.wd=128;b.wd2=34;if(!b.n){b.n=48;b.carried=32}}
+}
 function shipSave(){if(IS_EDITOR)lsSet(LS_SHIP,SHIP)}
 const pasteDay=()=>DATA.ts?isoD(pd(DATA.ts)):isoD(today());
 function wdBetween(a,b){if(!a||!b||b<=a)return 0;let n=0,x=pd(a),end=pd(b);while(x<end){x=addDays(x,1);if(isWorkDay(x))n++}return n}   // working days after a, up to b
-const shipWait=e=>wdBetween(e.fs,e.ls);
+const shipWait=(e,d)=>wdBetween(e.fs,d||e.ls);   // v2.35: working days from first seen to the paste day it had gone (was: to the last paste it was seen on, one day short)
 const shipSinceOld=o=>{const e=SHIP.orders[o.key];return !!e&&e.fs<pasteDay()};
 function shipCapture(){
   if(!IS_EDITOR||!DATA.ts||!DATA.so.length||!PP.ok||!SP.ok)return;   // the clean list needs both feeds, or stock clashes would be wrong
   const d=pasteDay();if(!d)return;
-  const clean=new Set(shipClean().map(o=>o.key));
+  const clean=new Set(ORDERS.filter(o=>o.status!=='done'&&!o.ic&&o.shipToday&&!o.emb&&!o.contested).map(o=>o.key));   // v2.35: every clean order, whatever the search box / company filter shows (was shipClean(), which follows the screen filters, so a paste captured with a search on logged 0)
   const day=SHIP.days[d]=SHIP.days[d]||{n:0,carried:0,sent:0,wd:0,wd2:0};
   let ch=false;
-  clean.forEach(k=>{const o=ORD_IDX.get(k);let e=SHIP.orders[k];if(!e){e=SHIP.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,fs:d,ls:d};ch=true}else if(e.ls!==d){e.ls=d;ch=true}});
+  clean.forEach(k=>{const o=ORD_IDX.get(k);let e=SHIP.orders[k];if(!e){if(SHIP.gone[k])return;e=SHIP.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,fs:d,ls:d};ch=true}else if(e.ls!==d){e.ls=d;ch=true}});
   Object.keys(SHIP.orders).forEach(k=>{const e=SHIP.orders[k];if(e.ls>=d)return;   // logged on an earlier day and not on today's clean list
     const o=ORD_IDX.get(k);
-    if(!o||o.status==='done'||o.ic){day.sent++;day.wd+=shipWait(e);if(shipWait(e)<=1)day.wd2++;delete SHIP.orders[k];ch=true}   // gone from the live list = sent
+    if(!o||o.status==='done'||o.ic){const w=shipWait(e,d);day.sent++;day.wd+=w;if(w<=1)day.wd2++;SHIP.gone[k]=d;delete SHIP.orders[k];ch=true}   // gone from the live list = sent; remembered in gone so a merge from the published log cannot count it again (v2.35)
     else if(wdBetween(e.ls,d)>10){delete SHIP.orders[k];ch=true}   // off the clean list for two weeks (stock clash / EMB appeared): forget it
   });
   const n=clean.size,carried=[...clean].filter(k=>SHIP.orders[k].fs<d).length;
   if(day.n!==n||day.carried!==carried){day.n=n;day.carried=carried;ch=true}
-  const keep=isoD(addDays(today(),-120));Object.keys(SHIP.days).forEach(k=>{if(k<keep){delete SHIP.days[k];ch=true}});
+  const keep=isoD(addDays(today(),-120));Object.keys(SHIP.days).forEach(k=>{if(k<keep){delete SHIP.days[k];ch=true}});Object.keys(SHIP.gone).forEach(k=>{if(SHIP.gone[k]<keep){delete SHIP.gone[k];ch=true}});
   if(ch)shipSave();
 }
 function mergeShip(pub){   // viewers take the published log; the editor fills gaps from it (another editor PC may have logged days this one missed)
   if(!pub||typeof pub!=='object'||!pub.orders)return;
-  if(!IS_EDITOR){SHIP=JSON.parse(JSON.stringify(pub));SHIP.days=SHIP.days||{};return}
+  shipRepair(pub);pub.gone=pub.gone||{};
+  if(!IS_EDITOR){SHIP=JSON.parse(JSON.stringify(pub));SHIP.days=SHIP.days||{};SHIP.gone=SHIP.gone||{};return}
   let ch=false;
-  Object.keys(pub.orders).forEach(k=>{const p=pub.orders[k],l=SHIP.orders[k];if(!l){SHIP.orders[k]=Object.assign({},p);ch=true}else{if(p.fs<l.fs){l.fs=p.fs;ch=true}if(p.ls>l.ls){l.ls=p.ls;ch=true}}});
+  Object.keys(pub.gone).forEach(k=>{if(!SHIP.gone[k]){SHIP.gone[k]=pub.gone[k];ch=true}if(SHIP.orders[k]){delete SHIP.orders[k];ch=true}});   // v2.35: sent on another PC = sent here too
+  Object.keys(pub.orders).forEach(k=>{if(SHIP.gone[k])return;const p=pub.orders[k],l=SHIP.orders[k];if(!l){SHIP.orders[k]=Object.assign({},p);ch=true}else{if(p.fs<l.fs){l.fs=p.fs;ch=true}if(p.ls>l.ls){l.ls=p.ls;ch=true}}});   // v2.35: an order this PC already counted as sent is not taken back from the published log
   Object.keys(pub.days||{}).forEach(k=>{if(!SHIP.days[k]){SHIP.days[k]=Object.assign({},pub.days[k]);ch=true}});
   if(ch)shipSave();
 }
@@ -1750,7 +1757,7 @@ function shipSinceCell(o){
 }
 function shipKpi(){   // the last 15 paste days: clean orders, carried over, sent since the last paste
   const days=Object.keys(SHIP.days).sort().slice(-15).reverse();if(days.length<2)return '';
-  let h=`<div class="sec"><h3>Sent next day – KPI <span class="r">per paste day · <b>carried over</b> = clean orders that were already shippable on an earlier day · <b>sent</b> = earlier days' orders gone from the live list by this paste · <a href="javascript:void(0)" onclick="exportShipKpi()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Paste day</th><th class="num">Shippable (clean)</th><th class="num">Carried over</th><th class="num">% carried over</th><th class="num">Sent since last paste</th><th class="num">Sent within 1 working day</th><th class="num">Avg working days waited</th></tr></thead><tbody>`;
+  let h=`<div class="sec"><h3>Sent next day – KPI <span class="r">per paste day · <b>carried over</b> = clean orders that were already shippable on an earlier day · <b>sent</b> = earlier days' orders gone from the live list by this paste · <a href="javascript:void(0)" onclick="exportShipKpi()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Paste day</th><th class="num">Shippable (clean)</th><th class="num">Carried over</th><th class="num">% carried over</th><th class="num">Sent since last paste</th><th class="num" title="Gone by the next working day's paste">Sent within 1 working day</th><th class="num">Avg working days waited</th></tr></thead><tbody>`;
   days.forEach(k=>{const x=SHIP.days[k];const pc=x.n?Math.round(100*x.carried/x.n):0;
     h+=`<tr><td>${fd(pd(k))}</td><td class="num">${x.n}</td><td class="num"${x.carried?' style="color:var(--red);font-weight:700"':''}>${x.carried}</td><td class="num">${x.n?pc+'%':'–'}</td><td class="num">${x.sent}</td><td class="num">${x.sent?Math.round(100*(x.wd2||0)/x.sent)+'%':'–'}</td><td class="num">${x.sent?(x.wd/x.sent).toFixed(1):'–'}</td></tr>`});
   return h+'</tbody></table></div></div></div>';
