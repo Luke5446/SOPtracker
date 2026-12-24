@@ -193,6 +193,7 @@ body.picking #pickPrint{display:block;background:#fff;color:#000}
 .pk .sign{margin-top:16px;display:flex;gap:30px;font-size:10px}
 .pk .sign span{border-top:1px solid #000;padding-top:3px;min-width:150px}
 label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;color:var(--txt)}label.shipClean input{accent-color:#2e7d32;width:15px;height:15px;margin:0}label.shipClean b{background:#2e7d32;color:#fff;border-radius:10px;padding:0 7px;font-size:11px}label.shipClean b.red{background:var(--red)}
+.nsSel,.nsNote{font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--txt)}.nsNote{width:150px}.p-ns{background:#fee2e2;color:#991b1b}.nsClr{font-size:11px;margin-left:6px;cursor:pointer;color:var(--navy);text-decoration:underline}#nsMsg{font-size:11.5px;color:var(--mut)}   /* v2.36 */
 .sec h3.shipHead{align-items:flex-start;flex-wrap:wrap}.sec h3.shipHead .ttl{white-space:nowrap;display:inline-flex;align-items:center;gap:10px}.sec h3 .shipR{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}.sec h3 .shipR .row{display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:5px}.sec h3 .shipR .sub{font-weight:400;color:var(--mut)}   /* v2.34 */
 </style>
 </head>
@@ -243,7 +244,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
   <div class="md">
     <h3>Paste today's data <button class="x" onclick="closeOv('pasteOv')" aria-label="Close">×</button></h3>
     <div class="body">
-      <p>Refresh the <b>Order tracker</b> Excel query (<b>ordertracker_live.sql</b>), select <b>columns A to AD</b> for every row (the header row is fine either way), copy, and paste below. Loading replaces yesterday's data. Works orders come from the production planner and containers from the stock planner, read live each time the page opens, after every paste, when you come back to the tab and every 15 minutes.</p>
+      <p>Refresh the <b>Order tracker</b> Excel query (<b>ordertracker_live.sql</b>), select <b>columns A to AE</b> for every row (A to AD on the older query still loads; AE is the order entry time, v2.36) (the header row is fine either way), copy, and paste below. Loading replaces yesterday's data. Works orders come from the production planner and containers from the stock planner, read live each time the page opens, after every paste, when you come back to the tab and every 15 minutes.</p>
       <textarea id="pasteTa" placeholder="Paste here…" spellcheck="false" onpaste="takePaste(event)" oninput="PASTE_BUF=''"></textarea>
       <div class="sm" id="pastePrev" style="display:none;white-space:pre;overflow:hidden;max-height:120px;font-family:Consolas,monospace;font-size:10px;color:var(--mute)"></div>
     </div>
@@ -295,6 +296,8 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
         <label>EMB new year date</label>
         <div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">Lead time <input type="number" id="sEmbLead" min="1" max="60" style="width:70px"> working days · orders from <input type="date" id="sEmbFrom"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">Closed <input type="date" id="sCloseFrom"> to <input type="date" id="sCloseTo"> · first despatch <input type="date" id="sFirstDesp"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">First despatch of <b>stock</b> orders after the closed days <input type="date" id="sShipFrom"> · order cut-off time <input type="time" id="sCutOff"></div>
+          <div class="h">v2.36: stock orders in stock are marked "Site closed / no collection" automatically from the first closed day up to the day before the stock despatch date (the EMB first despatch above is separate). An order entered at or after the cut-off time is marked "After cut-off" for that day and comes back the next working day.</div>
           <div class="h">v2.23: embroidery / transfer orders placed on or after the "orders from" date get a despatch date = lead time in working days after the order date, skipping weekends, bank holidays and the closed days. A date that lands before the first despatch day moves to it (e.g. closed 24 Dec–3 Jan, back on 4 Jan, first despatch 5 Jan).</div></div>
       </div>
     </div>
@@ -349,7 +352,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
 /* ═══════════════════════════════════════════════════════════════════════
    Order tracker — data model  (v1.1, 6 Nov 2026: overdue WO/PO = at risk; proforma/online names from the reference)
 
-   One daily paste from ordertracker_live.sql (columns A–AD, the POtracker
+   One daily paste from ordertracker_live.sql (columns A–AE from v2.36 (AE = entry time); the POtracker
    layout): SO rows (every product line on a live or held sales order), PO
    rows (live purchase order lines) and STK rows (stock + classification per
    code per company). Works orders come from the production planner's
@@ -371,13 +374,13 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.35';   // v2.35 (23 Dec 2026): Sent next day KPI fixed – an order is counted sent once (a page reload could count it again until the next publish), the capture ignores the search / company filters, the wait runs to the paste where the order went, and the 22-23 Dec log is repaired   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
+const APP_VER='2.36';   // v2.36 (24 Dec 2026): Can't ship reasons – tick orders on the Can ship list and mark why they are not going (no stock, needs EMB, customer request, after cut-off, site closed, other); they move to a 'Not shipping – reason given' list, leave the pick list and the Sent next day KPI, and the KPI counts them by reason. Orders entered after the cut-off time (Settings, 13:00) and days with no collection (24 Dec–3 Jan, first stock despatch 4 Jan) are marked automatically. Reasons are kept in ship-reasons.json so the warehouse and sales see the same list.   // v2.35 (23 Dec 2026): Sent next day KPI fixed – an order is counted sent once (a page reload could count it again until the next publish), the capture ignores the search / company filters, the wait runs to the paste where the order went, and the 22-23 Dec log is repaired   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
   groups:['54'], holdSO:false, share:true, soon:7, ahead:10, lateBy:7,
   names:{'amanda':'Amanda Harris','charlotte.haynes':'Charlotte Haynes','Import':'Web','LukeWorrall':'Luke Worrall'},   // v2.24: Sage login (column AD) → name shown next to the order number; any login not listed is tidied automatically (jaime-leigh.thompson → Jaime-Leigh Thompson)
-  embLead:10, embFrom:'2026-12-10', closeFrom:'2026-12-24', closeTo:'2027-01-03', firstDesp:'2027-01-05'   // v2.23: EMB new year date – lead time in working days, orders from embFrom are dated, closeFrom–closeTo are not working days, nothing goes out before firstDesp   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
+  embLead:10, embFrom:'2026-12-10', closeFrom:'2026-12-24', closeTo:'2027-01-03', firstDesp:'2027-01-05', shipFrom:'2027-01-04', cutOff:'13:00'   // v2.36: shipFrom = first day stock orders go out after the shutdown (EMB keeps firstDesp); cutOff = an order entered at or after this time ships the next working day   // v2.23: EMB new year date – lead time in working days, orders from embFrom are dated, closeFrom–closeTo are not working days, nothing goes out before firstDesp   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
 };
 const CLOCKWORK_ACCTS=['CLO003'];
 let SET=loadSettings();
@@ -388,7 +391,7 @@ let ORD_IDX=new Map();         // co|doc -> order
 let LINES=[];                  // every SO line
 let POOLS=new Map();           // pool key -> allocation detail
 let JUMPS=[];                  // orders that could be completed by borrowing stock held for a waiting order
-let UI={tab:'find',co:'',q:'',find:'',open:null,openLine:{},sort:{},tile:'',back:null,shipClean:false,shipOld:false,pick:new Set()};   // v2.20: pick = orders ticked on the Can ship list for the pick list print   // v2.18: shipClean = Can ship tile shows only orders with no EMB / transfer and no contested stock
+let UI={tab:'find',co:'',q:'',find:'',open:null,openLine:{},sort:{},tile:'',back:null,shipClean:false,shipOld:false,pick:new Set(),nsR:'',nsN:''};   // v2.20: pick = orders ticked on the Can ship list for the pick list print   // v2.18: shipClean = Can ship tile shows only orders with no EMB / transfer and no contested stock
 const IS_EDITOR=/[?&]edit\b/.test(window.location.search);
 
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -453,7 +456,7 @@ function parseRaw(txt){
     if(c[0]==='TXT'){if(c[4])txts.push({key:c[2],co:c[1],doc:c[5],seq:num(c[6]),text:c[4],q1:num(c[11]),q2:num(c[12]),out:num(c[13])});return}
     const base={key:c[2],co:c[1],code:c[3].toUpperCase(),desc:c[4],doc:c[5],seq:num(c[6]),acct:c[7],acctName:c[8],ref:c[9],
       date:c[10]||'',q1:num(c[11]),q2:num(c[12]),q3:num(c[13]),q4:c[14]===''?null:num(c[14]),fulfil:c[15],link:c[16]||'',b2bN:num(c[17]),
-      ic:c[18]==='Y',status:c[27]||'0',added:c[28]||'',user:c[29]||''};
+      ic:c[18]==='Y',status:c[27]||'0',added:c[28]||'',user:c[29]||'',addedT:c[30]||''};   // v2.36: AE = time the order was entered (hh:mm), blank on older pastes
     if(c[0]==='SO') so.push(Object.assign(base,{out:base.q3,alloc:base.q4||0,hold:base.status==='1'}));
     else if(c[0]==='PO') po.push(Object.assign(base,{out:base.q3,hold:base.status==='1'}));
     else stk.push({key:c[2],co:c[1],code:c[3].toUpperCase(),name:c[4],supNo:c[7],supName:c[8],supCode:c[9],
@@ -527,7 +530,7 @@ function saveNps(){
 }
 // v2.14: re-read the production planner and stock planner feeds; force=true always, otherwise only when the last read is over 5 minutes old
 let FEEDS_AT=0;
-function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP()}
+function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP();fetchNoShip()}   // v2.36: reasons too, so the warehouse's marks reach the sales office within minutes
 // v2.20: bin locations for the pick list, from BinFinder's stock.csv (Code, Name, Stock Location Home); read once per page open
 const BIN_URL='https://luke5446.github.io/Binfinder/stock.csv';let BINS=new Map(),BINS_ERR='';
 function fetchBins(){fetch(BIN_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(t=>{
@@ -664,7 +667,7 @@ function build(){
   DATA.so.forEach(l=>{
     const k=l.co+'|'+soNo(l.doc);
     let o=ORD_IDX.get(k);
-    if(!o){o={key:k,co:l.co,doc:soNo(l.doc),docRaw:l.doc,acct:l.acct,acctName:l.acctName,ref:l.ref,promised:l.date,added:l.added,user:l.user,hold:l.hold,ic:l.ic,lines:[]};ORD_IDX.set(k,o);ORDERS.push(o)}
+    if(!o){o={key:k,co:l.co,doc:soNo(l.doc),docRaw:l.doc,acct:l.acct,acctName:l.acctName,ref:l.ref,promised:l.date,added:l.added,addedT:l.addedT||'',user:l.user,hold:l.hold,ic:l.ic,lines:[]};ORD_IDX.set(k,o);ORDERS.push(o)}
     if(l.date&&(!o.promised||l.date<o.promised))o.promised=l.date;   // header date is on every line; keep the earliest just in case
     if(l.hold)o.hold=true; if(l.ic)o.ic=true;
     const base=baseCode(l.code);
@@ -968,12 +971,14 @@ function vis(o){
 const liveOrders=()=>ORDERS.filter(o=>o.status!=='done'&&vis(o));
 const riskOrders=()=>liveOrders().filter(o=>o.status==='late'||o.status==='risk');
 const shipNow=()=>liveOrders().filter(o=>o.shipToday);      // v2.12: can ship in full today
-const shipClean=()=>shipNow().filter(o=>!o.emb&&!o.contested);   // v2.18: ...and no EMB / transfer to do, no stock contested with another live order
-const shipList=()=>{const l=UI.shipClean?shipClean():shipNow();return UI.shipOld?l.filter(o=>shipSinceOld(o)):l};   // v2.29: shipOld = only orders that were already shippable on an earlier paste day           // v2.18: what the Can ship tile and its CSV show
+const shipOpen=()=>shipNow().filter(o=>!nsReason(o));   // v2.36: no can't-ship reason on it
+const shipHeld=all=>{const l=shipNow().filter(o=>nsReason(o));return UI.shipClean&&!all?l.filter(o=>!o.emb&&!o.contested):l};   // v2.36: in stock but held back with a reason (manual or automatic)
+const shipClean=()=>shipOpen().filter(o=>!o.emb&&!o.contested);   // v2.18: ...and no EMB / transfer to do, no stock contested with another live order
+const shipList=()=>{const l=UI.shipClean?shipClean():shipOpen();return UI.shipOld?l.filter(o=>shipSinceOld(o)):l};   // v2.29: shipOld = only orders that were already shippable on an earlier paste day           // v2.18: what the Can ship tile and its CSV show
 
 // ── v2.20: warehouse pick list – tick orders on the Can ship list, print one Sage-style picking document per order ──
 function pickTick(k,on){if(on)UI.pick.add(k);else UI.pick.delete(k);render()}
-function pickAll(on){UI.pick=new Set();if(on)sortBy(shipList(),'ship',{k:'prom',d:'a'}).forEach(o=>UI.pick.add(o.key));render()}
+function pickAll(on,tab){const l=tab==='shipHeld'?shipHeld():shipList();l.forEach(o=>{if(on)UI.pick.add(o.key);else UI.pick.delete(o.key)});render()}   // v2.36: the header tick works per table
 const dmy=s=>{const d=pd(s);return d?('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear():''};
 // the delivery service: an order analysis code or free text that names one (NextDay, Standard, Saturday...), else blank
 function pickService(o){const pool=((o.del&&o.del.ac.join(' '))+' '+(o.texts||[]).map(t=>t.text).join(' ')+' '+(o.notes||[]).map(n=>n.text).join(' ')+' '+(o.ref||''));
@@ -995,7 +1000,7 @@ function pickPage(o){
     <div class="grid">
       <div class="blk"><h4>Invoice account</h4><div><b>${esc(o.acctName)}</b><br>${esc(o.acct)}</div></div>
       <div class="blk"><h4>Delivery address</h4><div>${addr}${contact?'<br><br>'+contact:''}</div></div>
-      <div class="blk"><div class="kv"><b>Account ref</b><div>${esc(o.acct)}</div><b>Sales order</b><div class="big">${esc(o.doc)}</div><b>Order date</b><div>${dmy(o.added)}</div><b>Customer order</b><div><b>${esc(o.ref)}</b></div><b>Due date</b><div>${dmy(o.promised)}</div><b>Created by</b><div>${esc(repName(o))}</div>${o.noPart?'<b>Part ship</b><div><b>NO – send complete</b></div>':''}</div></div>
+      <div class="blk"><div class="kv"><b>Account ref</b><div>${esc(o.acct)}</div><b>Sales order</b><div class="big">${esc(o.doc)}</div><b>Order date</b><div>${dmy(o.added)}</div><b>Customer order</b><div><b>${esc(o.ref)}</b></div><b>Due date</b><div>${dmy(o.promised)}</div><b>Created by</b><div>${esc(repName(o))}</div>${o.noPart?'<b>Part ship</b><div><b>NO – send complete</b></div>':''}${(r=>r?'<b>Not shipping</b><div><span class="pill p-ns">'+esc(NS_LABEL[r.r]||r.r)+'</span>'+(r.n?' '+esc(r.n):'')+(r.auto?' <span class="sm">(auto)</span>':' <span class="sm">marked '+fd(pd(r.d))+'</span>')+'</div>':'')(o.shipToday?nsReason(o):null)}</div></div>
     </div>
     <table><thead><tr><th class="n">Item</th><th>Bin</th><th>Stock ID</th><th>Description</th><th class="n">Ordered</th><th class="n">To pick</th><th>Per</th><th>&#10003;</th></tr></thead><tbody>${rowsOut.join('')}</tbody></table>
     <div class="sign"><span>Picked by</span><span>Time</span><span>Checked by</span><span>Boxes</span></div>
@@ -1115,7 +1120,7 @@ function renderHeader(){
   if(!DATA.so.length){h.innerHTML='No data loaded';return}
   const live=ORDERS.filter(o=>o.status!=='done'&&!o.ic).length;
   const nd=Object.keys(DUE).length,nx=embXPending();
-  const ship=ORDERS.filter(o=>o.shipToday&&!o.ic).length;   // v2.12
+  const ship=ORDERS.filter(o=>o.shipToday&&!o.ic&&o.status!=='done'&&!nsReason(o)).length;   // v2.36: held orders left out   // v2.12
   h.innerHTML=`<b>${live}</b> live orders · <b style="color:#86efac">${ship}</b> can ship in full today · Sage ${DATA.ts?fdt(DATA.ts):'?'}<br>WOs ${PP.ok?fdt(PP.savedAt):'<span style="color:#fca5a5">not read</span>'} · containers ${SP.ok?fdt(SP.savedAt):'<span style="color:#fca5a5">not read</span>'}${nd&&IS_EDITOR?` · <span style="color:#fcd34d">${nd} due date change${nd>1?'s':''} to publish</span>`:''}${nx&&IS_EDITOR?` · <span style="color:#fcd34d">${nx} expected date change${nx>1?'s':''} to publish</span>`:''}`;
 }
 
@@ -1190,7 +1195,8 @@ function orderCard(o){
     <div class="ord-head">
       <div><div class="lab">Customer</div><div class="val">${esc(custName(o))}<span class="sm">${esc(o.acct)}${custName(o)!==o.acctName?' · '+esc(o.acctName):''}</span></div></div>
       <div><div class="lab">Their order ref</div><div class="val">${esc(o.ref)||'–'}</div></div>
-      <div><div class="lab">Order date (added to Sage)</div><div class="val">${fdl(pd(o.added))}</div></div>
+      <div><div class="lab">Order date (added to Sage)</div><div class="val">${fdl(pd(o.added))}${o.addedT?`<span class="sm">entered ${esc(o.addedT)}</span>`:''}</div></div>
+      ${(r=>r?`<div><div class="lab">Not shipping</div><div class="val"><span class="pill p-ns">${esc(NS_LABEL[r.r]||r.r)}</span><span class="sm">${esc(r.n||'')}${r.auto?' · auto':' · marked '+fd(pd(r.d))}${r.until?' · back on the list '+fd(pd(r.until)):''}</span></div></div>`:'')(o.shipToday?nsReason(o):null)}
       <div><div class="lab">Promised date</div><div class="val">${fdl(o.promD)}<span class="sm">${daysCell(o)}</span></div></div>
       ${o.embNY?`<div><div class="lab">EMB new year despatch</div><div class="val"><span style="color:${o.promD&&o.embNY>o.promD?'var(--red)':'#6d28d9'}">${fdl(o.embNY)}</span><span class="sm">${SET.embLead==null?10:SET.embLead} working days from the order date, shutdown skipped${o.promD&&o.embNY>o.promD?' · after the promised date':''}</span></div></div>`:''}
       <div><div class="lab">Expected complete</div><div class="val">${orderExp(o)}${o.expSet||(IS_EDITOR&&o.emb)?`<span class="sm">${o.expSet?`<span class="expSet">${fd(o.expSet)}</span> set at the production meeting`:'embroidery'}${expBtn(o)}</span>`:''}</div></div>
@@ -1238,10 +1244,10 @@ function th(tab,k,label,cls){const s=UI.sort[tab];const on=s&&s.k===k;return `<t
 function setSort(tab,k){const s=UI.sort[tab];UI.sort[tab]=s&&s.k===k?{k,d:s.d==='a'?'d':'a'}:{k,d:'a'};render()}
 function orderTable(list,tab){
   if(!list.length)return '<div class="empty">Nothing here.</div>';
-  const tick=tab==='ship';   // v2.20: tick boxes on the Can ship list feed the pick list print
-  let h=`<div class="tw"><table><thead><tr>${tick?'<th title="Tick the orders to pick"><input type="checkbox" onclick="event.stopPropagation();pickAll(this.checked)" '+(list.length&&list.every(o=>UI.pick.has(o.key))?'checked':'')+'></th>':''}${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${tick?th(tab,'since','Shippable since'):''}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
+  const tick=tab==='ship'||tab==='shipHeld',held=tab==='shipHeld';   // v2.36: the held list has tick boxes too, so a reason can be changed   // v2.20: tick boxes on the Can ship list feed the pick list print
+  let h=`<div class="tw"><table><thead><tr>${tick?'<th title="Tick the orders to pick"><input type="checkbox" onclick="event.stopPropagation();pickAll(this.checked,\''+tab+'\')" '+(list.length&&list.every(o=>UI.pick.has(o.key))?'checked':'')+'></th>':''}${held?'<th>Why not shipping</th>':''}${th(tab,'status','Status')}${th(tab,'so','Order')}${th(tab,'cust','Customer')}${th(tab,'added','Ordered')}${th(tab,'prom','Promised')}${th(tab,'days','Days')}${tick?th(tab,'since','Shippable since'):''}${th(tab,'out','To go','num')}<th>Waiting on</th>${th(tab,'exp','Expected')}${th(tab,'group','Type')}</tr></thead><tbody>`;
   list.forEach(o=>{
-    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td>${tick?'<td>'+shipSinceCell(o)+'</td>':''}<td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
+    h+=`<tr class="${rowCls(o)}" onclick="openOrder('${esc(o.key)}')">${tick?'<td onclick="event.stopPropagation()"><input type="checkbox" '+(UI.pick.has(o.key)?'checked':'')+' onchange="pickTick(\''+esc(o.key)+'\',this.checked)"></td>':''}${held?'<td>'+nsCell(o)+'</td>':''}<td>${pill(o.status)}${npsPill(o)}${o.contested?' <span class="pill p-amber" title="Stock contested on at least one line">&#9888;</span>':''}${o.hold?' <span class="pill p-grey">Hold</span>':''}${o.special?' <span class="pill p-gold" title="Special make: '+o.special+' non-stock line'+(o.special>1?'s':'')+'">SM</span>':''}</td><td>${coTag(o.co)} <span class="code">${esc(o.doc)}</span>${repCell(o)}</td><td>${esc(custName(o))}<div class="desc">${custName(o)===o.ref.trim().replace(/^(EMB|DTF):\s*/i,'')?esc(o.acctName):esc(o.ref)}</div></td><td>${fd(pd(o.added))}</td><td>${fd(o.promD)}</td><td>${daysCell(o)}</td>${tick?'<td>'+shipSinceCell(o)+'</td>':''}<td class="num">${fmt(o.outQty)}<div class="sm">${o.outLines} line${o.outLines===1?'':'s'}</div></td><td class="sm summary-list" style="color:var(--txt)">${o.waiting.length?waitSummary(o):'<span class="sm">in stock</span>'}</td><td>${orderExp(o)}</td><td>${groupPill(o.group)}</td></tr>`;
   });
   return h+'</tbody></table></div>';
 }
@@ -1349,10 +1355,10 @@ function renderRisk(v){
   const lateProd=late.filter(o=>o.waitProd),lateSupp=late.filter(o=>o.waitSupp),noPO=all.filter(o=>o.noPO),noPOHeld=all.filter(o=>o.noPOHeld),noPONon=all.filter(o=>o.noPONon);   // v2.22: split by stock held
   const nps=liveOrders().filter(o=>o.noPart);   // v2.9: every live order for a customer that cannot take part despatches
   const p10=prod10(),e10=emb10(),AH=SET.ahead||10;
-  const ship=shipNow(),shipB=shipBookIn();   // v2.12
+  const ship=shipOpen(),shipB=shipBookIn(),heldAll=shipHeld(true);   // v2.36: orders held with a reason are not counted as 'can ship'   // v2.12
   const dateChg=liveOrders().filter(o=>o.dateChg),npsLate=liveOrders().filter(o=>o.npsLate);   // v2.21
   const ny=embNY();   // v2.23
-  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
+  const tiles=[['ship','green',ship.length,`of ${liveOrders().length} live orders can ship in full today (${ship.filter(o=>o.status==='late').length} late${shipB.length?', +'+shipB.length+' once booked in':''}${heldAll.length?', '+heldAll.length+' held with a reason':''})`],['late','red',late.length,'late (promised date passed)'],['lateProd','red',lateProd.length,'late – waiting on production'],['lateSupp','red',lateSupp.length,'late – waiting on suppliers (incl. Clockwork)'],['noPOHeld','amber',noPOHeld.length,'bought in, stock held – no PO raised (late or at risk)'],['noPONon','amber',noPONon.length,'bought in, not stock held – no PO raised (late or at risk)'],['risk','amber',risk.length,'at risk'],['contested','amber',contested.length,'stock contested'],['soon','steel',liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon).length,`due within ${SET.soon} days`],['special','gold',special.length,`special makes (${special.filter(o=>o.specialWait>0).length} still in production)`],['nps','red',nps.length,`can't part ship – complete orders only (${nps.filter(o=>o.status==='late').length} late, ${nps.filter(o=>o.waiting.length).length} waiting)`],
     ['dateChg','gold',dateChg.length,`date change – part shipped, the rest lands after the promised date (${dateChg.filter(o=>o.status==='late').length} late)`],['npsLate','red',npsLate.length,`can't part ship – a PO lands ${SET.lateBy==null?7:SET.lateBy}+ days after the promised date`],
     ['prod10','navy',p10.length,`production list – next ${AH} working days + late (${p10.filter(o=>o.status==='late').length})`],['emb10','navy',e10.length,`embroidery &amp; transfer list – next ${AH} working days + late (${e10.filter(o=>o.status==='late').length})`],
     ['embNY','purple',fd(embNYDate(today())),`EMB despatch date for an order placed today${ny.length?` · <span class="nyflag">&#9888; ${ny.length} order${ny.length===1?'':'s'} promised before this lead time</span>`:''}`]];   // v2.23: the date is what sales need first; the flag says whether any order lands after its promised date
@@ -1360,11 +1366,13 @@ function renderRisk(v){
   if(UI.tile==='ship'){   // v2.12: orders the warehouse can pick and send complete today
     const clean=shipClean(),rows=sortBy(shipList(),'ship',{k:'prom',d:'a'});   // v2.18: toggle to drop EMB / transfer orders and contested stock
     const old=clean.filter(o=>shipSinceOld(o));   // v2.29: already shippable on an earlier paste day and still here
-    h+=`<div class="sec"><h3 class="shipHead"><span class="ttl">Can ship in full today <span class="n">${rows.length}</span></span><span class="r shipR"><span class="row"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · <label class="shipClean" title="Only orders that were already on the No EMB / no clash list on an earlier day's paste and have still not gone out"><input type="checkbox" ${UI.shipOld?'checked':''} onchange="UI.shipOld=this.checked;if(this.checked)UI.shipClean=true;render()"> Not sent – shippable before today <b class="${old.length?'red':''}">${old.length}</b></label> · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span><span class="row sub">every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first</span></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;   // v2.34: number stays next to the title, wording sits under the tick boxes, Not sent count white on red
+    h+=`<div class="sec"><h3 class="shipHead"><span class="ttl">Can ship in full today <span class="n">${rows.length}</span></span><span class="r shipR"><span class="row"><label class="shipClean" title="Leave out orders with embroidery or a transfer still to do, and orders that only have stock because they are older than another live order that goes short"><input type="checkbox" ${UI.shipClean?'checked':''} onchange="UI.shipClean=this.checked;render()"> No EMB / transfer, no stock clash <b>${clean.length}</b></label> · <label class="shipClean" title="Only orders that were already on the No EMB / no clash list on an earlier day's paste and have still not gone out"><input type="checkbox" ${UI.shipOld?'checked':''} onchange="UI.shipOld=this.checked;if(this.checked)UI.shipClean=true;render()"> Not sent – shippable before today <b class="${old.length?'red':''}">${old.length}</b></label> · <a href="javascript:void(0)" onclick="exportCsv('ship')">Export CSV</a> · <a href="javascript:void(0)" onclick="window.print()">Print</a> · <button class="btn sm pickbtn" ${UI.pick.size?'':'disabled'} onclick="printPick()">&#128438; Print pick list${UI.pick.size?' ('+UI.pick.size+')':''}</button></span>${nsCanEdit()?`<span class="row"><select class="nsSel" onchange="UI.nsR=this.value" title="Why can't the ticked orders ship today?"><option value="">Can't ship – why?</option>${NS_REASONS.map(r=>`<option value="${r[0]}" ${UI.nsR===r[0]?'selected':''}>${r[1]}</option>`).join('')}</select><input class="nsNote" value="${esc(UI.nsN)}" oninput="UI.nsN=this.value" placeholder="note (optional)"><button class="btn sm" ${UI.pick.size?'':'disabled'} onclick="nsMark()" title="Give the ticked orders this reason: they move to the Not shipping list and are left out of the KPI">Mark ${UI.pick.size||''} ticked</button><span id="nsMsg">${esc(NS.msg||'')}</span></span>`:''}<span class="row sub">every line still to go is in stock now${UI.shipClean?', nothing to embroider or print, no other order wants the same stock':''} · oldest promised date first</span></span></h3><div class="card" style="margin-top:8px">${orderTable(rows,'ship')}</div></div>`;
+    const heldRows=sortBy(shipHeld(),'shipHeld',{k:'since',d:'a'});   // v2.36: longest-waiting first, so yesterday's carried-over orders are at the top
+    if(heldRows.length||Object.keys(NS.orders).length)h+=`<div class="sec"><h3 class="shipHead"><span class="ttl">Not shipping – reason given <span class="n">${heldRows.length}</span></span><span class="r shipR"><span class="row"><a href="javascript:void(0)" onclick="exportCsv('shipHeld')">Export CSV</a></span><span class="row sub">in stock but not going out: left out of the Can ship list, the pick list and the Sent next day KPI, counted by reason instead · <b>auto</b> = marked by the app (after the ${SET.cutOff||'13:00'} cut-off, or no collection ${fd(pd(SET.closeFrom))}–${fd(addDays(pd(SET.shipFrom||SET.firstDesp),-1))}) · tick and mark again to change a reason</span></span></h3><div class="card" style="margin-top:8px">${orderTable(heldRows,'shipHeld')}</div></div>`;   // v2.34: number stays next to the title, wording sits under the tick boxes, Not sent count white on red
     h+=shipKpi();   // v2.29
     const shipBL=shipBookInList();   // v2.30: honours the No EMB / no clash tick
     if(shipBL.length)h+=`<div class="sec"><h3>Can ship once booked in <span class="n">${shipBL.length}</span><span class="r">in stock apart from units made on a completed works order that the warehouse has not booked into Sage yet${UI.shipClean?' · no EMB / transfer, no stock clash':''} · <a href="javascript:void(0)" onclick="exportCsv('shipBookIn')">Export CSV</a></span></h3><div class="card" style="margin-top:8px">${orderTable(sortBy(shipBL,'shipBookIn',{k:'prom',d:'a'}),'shipBookIn')}</div></div>`;
-    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, a logo typed into the garment line's description, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span><b>Shippable since</b> (v2.29) = the first day's paste on which the order was on the No EMB / no clash list. An order still here on a later day was shippable and not sent. The <b>Sent next day</b> table counts, for each paste day, the clean orders carried over from earlier days, and how many of the earlier days' orders had gone out by that paste. The log is kept on the editor PC and published with the data, so it only moves when the daily paste is published.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
+    h+=`<div class="legend"><span><b>In stock now</b> = Sage allocation, then free stock handed to the oldest promised date first (Sage only allocates at despatch, so the Sage allocated column is not relied on), then OH shelf stock for a Tibard code bought from Oliver Harvey.</span><span>Orders for customers that <b>can't part ship</b> are shown with the &#9940; mark; they are listed here only when the whole order can go, so they are safe to pick.</span><span><b>No EMB / transfer, no stock clash</b> leaves out orders with embroidery or a transfer still to do (charge line, free text logo / personalisation note, a logo typed into the garment line's description, EMB:/DTF:/OHEMB- ref or EMB works order) and orders with a contested line (stock held only because the order is older than another live order that goes short). What is left can be picked and sent without touching anyone else's stock.</span><span><b>Shippable since</b> (v2.29) = the first day's paste on which the order was on the No EMB / no clash list. An order still here on a later day was shippable and not sent. The <b>Sent next day</b> table counts, for each paste day, the clean orders carried over from earlier days, and how many of the earlier days' orders had gone out by that paste. The log is kept on the editor PC and published with the data, so it only moves when the daily paste is published.</span><span><b>Can't ship – why?</b> (v2.36) = tick the orders that are not going out and give the reason; a blank reason on an order carried over means it simply was not picked and packed in time. Orders entered after the cut-off time and days with no DPD / pallet collection are marked automatically. Held orders come back to this list on the next working day (after cut-off), on the first despatch day (site closed) or when the reason is cleared.</span><span>Refreshes with every data paste. On-hold and intercompany orders are not listed.</span></div>`;
     v.innerHTML=h;return;
   }
   if(UI.tile==='dateChg'||UI.tile==='npsLate'){   // v2.21: the two date-change lists for the sales office
@@ -1404,15 +1412,15 @@ function exportCsv(g){
   if(g==='prod10'||g==='emb10')return exportMeetCsv(g);
   if(g==='dateChg'||g==='npsLate')return exportDateCsv(g);   // v2.21
   const all=riskOrders();
-  let list=all;if(g==='ship')list=shipList();else if(g==='shipBookIn')list=shipBookInList();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='noPOHeld')list=all.filter(o=>o.noPOHeld);else if(UI.tile==='noPONon')list=all.filter(o=>o.noPONon);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
-  const rows=g==='ship'||g==='shipBookIn'?sortBy(list,g,{k:'prom',d:'a'}):sortBy(list.filter(o=>o.group===g),'risk-'+g,{k:'days',d:'a'});   // v2.12: ship lists are not split by type
+  let list=all;if(g==='ship')list=shipList();else if(g==='shipHeld')list=shipHeld();else if(g==='shipBookIn')list=shipBookInList();else if(UI.tile==='late')list=all.filter(o=>o.status==='late');else if(UI.tile==='lateProd')list=all.filter(o=>o.status==='late'&&o.waitProd);else if(UI.tile==='lateSupp')list=all.filter(o=>o.status==='late'&&o.waitSupp);else if(UI.tile==='noPO')list=all.filter(o=>o.noPO);else if(UI.tile==='noPOHeld')list=all.filter(o=>o.noPOHeld);else if(UI.tile==='noPONon')list=all.filter(o=>o.noPONon);else if(UI.tile==='risk')list=all.filter(o=>o.status==='risk');else if(UI.tile==='contested')list=liveOrders().filter(o=>o.contested);else if(UI.tile==='soon')list=liveOrders().filter(o=>o.days!=null&&o.days>=0&&o.days<=SET.soon);else if(UI.tile==='special')list=liveOrders().filter(o=>o.special>0);else if(UI.tile==='nps')list=liveOrders().filter(o=>o.noPart);
+  const rows=g==='ship'||g==='shipBookIn'||g==='shipHeld'?sortBy(list,g,{k:'prom',d:'a'}):sortBy(list.filter(o=>o.group===g),'risk-'+g,{k:'days',d:'a'});   // v2.12: ship lists are not split by type
   const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
-  const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Lines to go','Qty to go','Waiting on','Expected','Type','Part ship','Shippable since','Working days waiting'].map(cell).join(',')];
+  const lines=[['Status','Company','SO','Customer','Account','Their ref','Ordered','Promised','Days','Lines to go','Qty to go','Waiting on','Expected','Type','Part ship','Shippable since','Working days waiting','Not shipping – reason','Reason note','Marked on','Auto'].map(cell).join(',')];
   rows.forEach(o=>{
     const w=[];const seen=new Set();o.waiting.forEach(l=>l.sources.forEach(s=>{let k='';if(s.t==='wo')k=l.base+': '+s.ref+' due '+(s.due||'?');else if(s.t==='cont')k=l.base+': '+s.ref+' lands '+s.date;else if(s.t==='po')k=l.base+': PO '+soNo(s.po.src.doc)+' '+(s.po.src.acctName||'')+' '+(s.po.src.date||'no date');else if(s.t==='short')k=l.base+': not on order';else if(s.t==='smpend')k=l.base+': special make, no WO';if(k&&!seen.has(k)){seen.add(k);w.push(k)}}));
-    lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.outLines,o.outQty,w.join(' | '),o.unknown?'unknown':iso(o.expected),GROUP_LABEL[o.group],o.noPart?'No':'Yes'].concat(g==='ship'?(e=>e?[e.fs,wdBetween(e.fs,pasteDay())]:['',''])(SHIP.orders[o.key]):['','']).map(cell).join(','));
+    lines.push([STATUS_PILL[o.status][1],o.co,o.doc,custName(o),o.acct,o.ref,o.added,o.promised,o.days,o.outLines,o.outQty,w.join(' | '),o.unknown?'unknown':iso(o.expected),GROUP_LABEL[o.group],o.noPart?'No':'Yes'].concat(g==='ship'?(e=>e?[e.fs,wdBetween(e.fs,pasteDay())]:['',''])(SHIP.orders[o.key]):['','']).concat((r=>r?[NS_LABEL[r.r]||r.r,r.n||'',r.d||'',r.auto?'Yes':'No']:['','','',''])(nsReason(o))).map(cell).join(','));
   });
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=(g==='ship'?(UI.shipClean?'can-ship-today-no-emb-no-clash-':'can-ship-today-'):g==='shipBookIn'?'can-ship-once-booked-in-':'late-at-risk-'+g+'-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}));a.download=(g==='ship'?(UI.shipClean?'can-ship-today-no-emb-no-clash-':'can-ship-today-'):g==='shipHeld'?'not-shipping-reasons-':g==='shipBookIn'?'can-ship-once-booked-in-':'late-at-risk-'+g+'-')+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
 
 // ── Can jump the queue ──
@@ -1484,7 +1492,7 @@ function takePaste(e){
 }
 function loadPaste(){
   const raw=PASTE_BUF||compactRaw(document.getElementById('pasteTa').value);const r=parseRaw(raw);const m=document.getElementById('pasteMsg');
-  if(!r.so.length&&!r.stk.length){m.className='msg bad';m.textContent='No rows recognised – paste columns A to AD from the query.';return}
+  if(!r.so.length&&!r.stk.length){m.className='msg bad';m.textContent='No rows recognised – paste columns A to AE from the query.';return}
   const ts=new Date().toISOString();
   let kept=true;
   try{localStorage.setItem(LS_RAW,raw);localStorage.setItem(LS_TS,ts)}catch(e){kept=false;try{localStorage.removeItem(LS_RAW)}catch(x){}}
@@ -1499,6 +1507,7 @@ function openSettings(){
   document.getElementById('sShare').checked=!!SET.share;document.getElementById('sHoldSO').checked=!!SET.holdSO;document.getElementById('sSoon').value=SET.soon;document.getElementById('sLateBy').value=SET.lateBy==null?7:SET.lateBy;
   document.getElementById('sNames').value=Object.entries(SET.names||{}).map(([k,v])=>k+' = '+v).join('\n');   // v2.24
   document.getElementById('sEmbLead').value=SET.embLead==null?10:SET.embLead;document.getElementById('sEmbFrom').value=SET.embFrom||'';document.getElementById('sCloseFrom').value=SET.closeFrom||'';document.getElementById('sCloseTo').value=SET.closeTo||'';document.getElementById('sFirstDesp').value=SET.firstDesp||'';   // v2.23
+  document.getElementById('sShipFrom').value=SET.shipFrom||'';document.getElementById('sCutOff').value=SET.cutOff||'';   // v2.36
   document.getElementById('setMsg').textContent='';document.getElementById('setOv').classList.add('show');
 }
 function saveSettings(){
@@ -1507,6 +1516,7 @@ function saveSettings(){
   SET.share=document.getElementById('sShare').checked;SET.holdSO=document.getElementById('sHoldSO').checked;SET.soon=Math.max(0,num(document.getElementById('sSoon').value));SET.lateBy=Math.max(0,num(document.getElementById('sLateBy').value));
   SET.names={};document.getElementById('sNames').value.split('\n').forEach(l=>{const m=l.match(/^\s*([^=]+?)\s*=\s*(.+?)\s*$/);if(m)SET.names[m[1]]=m[2]});   // v2.24
   SET.embLead=Math.max(1,num(document.getElementById('sEmbLead').value)||10);SET.embFrom=document.getElementById('sEmbFrom').value||'';SET.closeFrom=document.getElementById('sCloseFrom').value||'';SET.closeTo=document.getElementById('sCloseTo').value||'';SET.firstDesp=document.getElementById('sFirstDesp').value||'';   // v2.23
+  SET.shipFrom=document.getElementById('sShipFrom').value||'';SET.cutOff=document.getElementById('sCutOff').value||'';   // v2.36
   lsSet(LS_SET,SET);build();render();closeOv('setOv');
 }
 function clearSaved(){if(!confirm('Forget the data pasted on this PC and reload what was last published?'))return;try{localStorage.removeItem(LS_RAW);localStorage.removeItem(LS_TS)}catch(e){}RAW='';DATA={so:[],po:[],stk:[],cmt:[],ts:null};build();render();closeOv('setOv');fetchShared()}
@@ -1725,17 +1735,21 @@ const shipSinceOld=o=>{const e=SHIP.orders[o.key];return !!e&&e.fs<pasteDay()};
 function shipCapture(){
   if(!IS_EDITOR||!DATA.ts||!DATA.so.length||!PP.ok||!SP.ok)return;   // the clean list needs both feeds, or stock clashes would be wrong
   const d=pasteDay();if(!d)return;
-  const clean=new Set(ORDERS.filter(o=>o.status!=='done'&&!o.ic&&o.shipToday&&!o.emb&&!o.contested).map(o=>o.key));   // v2.35: every clean order, whatever the search box / company filter shows (was shipClean(), which follows the screen filters, so a paste captured with a search on logged 0)
   const day=SHIP.days[d]=SHIP.days[d]||{n:0,carried:0,sent:0,wd:0,wd2:0};
   let ch=false;
-  clean.forEach(k=>{const o=ORD_IDX.get(k);let e=SHIP.orders[k];if(!e){if(SHIP.gone[k])return;e=SHIP.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,fs:d,ls:d};ch=true}else if(e.ls!==d){e.ls=d;ch=true}});
+  const clean=new Set(),rs={};let held=0;   // v2.36: a clean order with a can't-ship reason is held: counted by reason, not as shippable
+  ORDERS.forEach(o=>{if(o.status==='done'||o.ic||!o.shipToday||o.emb||o.contested)return;   // v2.35: every clean order, whatever the search box / company filter shows
+    const r=nsReason(o,d);if(!r){clean.add(o.key);return}
+    held++;rs[r.r]=(rs[r.r]||0)+1;const e=SHIP.orders[o.key];if(e&&(e.ls!==d||e.hd!==d)){e.ls=d;e.hd=d;ch=true}});   // hd = last paste day it was held; its clock restarts when the hold ends
+  clean.forEach(k=>{const o=ORD_IDX.get(k);let e=SHIP.orders[k];if(!e){if(SHIP.gone[k])return;e=SHIP.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,fs:d,ls:d};ch=true}else{if(e.hd&&e.hd<d){e.fs=d;e.rs=1;delete e.hd;ch=true}if(e.ls!==d){e.ls=d;ch=true}}});   // v2.36: back from a hold = shippable from today, not from before the hold
   Object.keys(SHIP.orders).forEach(k=>{const e=SHIP.orders[k];if(e.ls>=d)return;   // logged on an earlier day and not on today's clean list
     const o=ORD_IDX.get(k);
-    if(!o||o.status==='done'||o.ic){const w=shipWait(e,d);day.sent++;day.wd+=w;if(w<=1)day.wd2++;SHIP.gone[k]=d;delete SHIP.orders[k];ch=true}   // gone from the live list = sent; remembered in gone so a merge from the published log cannot count it again (v2.35)
+    if(!o||o.status==='done'||o.ic){if(e.hd&&e.hd===e.ls)day.heldGone=(day.heldGone||0)+1;else{const w=shipWait(e,d);day.sent++;day.wd+=w;if(w<=1)day.wd2++}SHIP.gone[k]=d;delete SHIP.orders[k];ch=true}   // gone from the live list = sent (v2.36: unless it was held with a reason when last seen – then it is not a KPI send); remembered in gone so a merge from the published log cannot count it again (v2.35)
     else if(wdBetween(e.ls,d)>10){delete SHIP.orders[k];ch=true}   // off the clean list for two weeks (stock clash / EMB appeared): forget it
   });
   const n=clean.size,carried=[...clean].filter(k=>SHIP.orders[k].fs<d).length;
   if(day.n!==n||day.carried!==carried){day.n=n;day.carried=carried;ch=true}
+  if((day.held||0)!==held||JSON.stringify(day.rs||{})!==JSON.stringify(rs)){day.held=held;day.rs=rs;ch=true}   // v2.36
   const keep=isoD(addDays(today(),-120));Object.keys(SHIP.days).forEach(k=>{if(k<keep){delete SHIP.days[k];ch=true}});Object.keys(SHIP.gone).forEach(k=>{if(SHIP.gone[k]<keep){delete SHIP.gone[k];ch=true}});
   if(ch)shipSave();
 }
@@ -1745,7 +1759,7 @@ function mergeShip(pub){   // viewers take the published log; the editor fills g
   if(!IS_EDITOR){SHIP=JSON.parse(JSON.stringify(pub));SHIP.days=SHIP.days||{};SHIP.gone=SHIP.gone||{};return}
   let ch=false;
   Object.keys(pub.gone).forEach(k=>{if(!SHIP.gone[k]){SHIP.gone[k]=pub.gone[k];ch=true}if(SHIP.orders[k]){delete SHIP.orders[k];ch=true}});   // v2.35: sent on another PC = sent here too
-  Object.keys(pub.orders).forEach(k=>{if(SHIP.gone[k])return;const p=pub.orders[k],l=SHIP.orders[k];if(!l){SHIP.orders[k]=Object.assign({},p);ch=true}else{if(p.fs<l.fs){l.fs=p.fs;ch=true}if(p.ls>l.ls){l.ls=p.ls;ch=true}}});   // v2.35: an order this PC already counted as sent is not taken back from the published log
+  Object.keys(pub.orders).forEach(k=>{if(SHIP.gone[k])return;const p=pub.orders[k],l=SHIP.orders[k];if(!l){SHIP.orders[k]=Object.assign({},p);ch=true}else{if(p.fs<l.fs&&!l.rs){l.fs=p.fs;ch=true}if(p.ls>l.ls){l.ls=p.ls;ch=true}}});   // v2.35: an order this PC already counted as sent is not taken back from the published log
   Object.keys(pub.days||{}).forEach(k=>{if(!SHIP.days[k]){SHIP.days[k]=Object.assign({},pub.days[k]);ch=true}});
   if(ch)shipSave();
 }
@@ -1757,15 +1771,84 @@ function shipSinceCell(o){
 }
 function shipKpi(){   // the last 15 paste days: clean orders, carried over, sent since the last paste
   const days=Object.keys(SHIP.days).sort().slice(-15).reverse();if(days.length<2)return '';
-  let h=`<div class="sec"><h3>Sent next day – KPI <span class="r">per paste day · <b>carried over</b> = clean orders that were already shippable on an earlier day · <b>sent</b> = earlier days' orders gone from the live list by this paste · <a href="javascript:void(0)" onclick="exportShipKpi()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Paste day</th><th class="num">Shippable (clean)</th><th class="num">Carried over</th><th class="num">% carried over</th><th class="num">Sent since last paste</th><th class="num" title="Gone by the next working day's paste">Sent within 1 working day</th><th class="num">Avg working days waited</th></tr></thead><tbody>`;
+  let h=`<div class="sec"><h3>Sent next day – KPI <span class="r">per paste day · <b>carried over</b> = clean orders that were already shippable on an earlier day · <b>sent</b> = earlier days' orders gone from the live list by this paste · <a href="javascript:void(0)" onclick="exportShipKpi()">Export CSV</a></span></h3><div class="card" style="margin-top:8px"><div class="tw"><table><thead><tr><th>Paste day</th><th class="num">Shippable (clean)</th><th class="num">Carried over</th><th class="num">% carried over</th><th class="num" title="Clean orders held back with a can't-ship reason (not counted as shippable)">Held with a reason</th><th class="num">Sent since last paste</th><th class="num" title="Gone by the next working day's paste">Sent within 1 working day</th><th class="num">Avg working days waited</th></tr></thead><tbody>`;
   days.forEach(k=>{const x=SHIP.days[k];const pc=x.n?Math.round(100*x.carried/x.n):0;
-    h+=`<tr><td>${fd(pd(k))}</td><td class="num">${x.n}</td><td class="num"${x.carried?' style="color:var(--red);font-weight:700"':''}>${x.carried}</td><td class="num">${x.n?pc+'%':'–'}</td><td class="num">${x.sent}</td><td class="num">${x.sent?Math.round(100*(x.wd2||0)/x.sent)+'%':'–'}</td><td class="num">${x.sent?(x.wd/x.sent).toFixed(1):'–'}</td></tr>`});
+    h+=`<tr><td>${fd(pd(k))}</td><td class="num">${x.n}</td><td class="num"${x.carried?' style="color:var(--red);font-weight:700"':''}>${x.carried}</td><td class="num">${x.n?pc+'%':'–'}</td><td class="num">${x.held?x.held+'<div class="sm">'+nsBreak(x.rs)+'</div>':'–'}</td><td class="num">${x.sent}</td><td class="num">${x.sent?Math.round(100*(x.wd2||0)/x.sent)+'%':'–'}</td><td class="num">${x.sent?(x.wd/x.sent).toFixed(1):'–'}</td></tr>`});
   return h+'</tbody></table></div></div></div>';
+}
+
+/* ── v2.36: can't-ship reasons ──────────────────────────────────────────────
+   The warehouse ticks orders on the Can ship list and says why they are not
+   going out. Kept in ship-reasons.json in the repo (written straight away
+   with the publishing token, like no-part-ship.json), so every PC sees the
+   same list within minutes and it does not wait for the daily publish.
+   orders[key] = {co,so,r,n,d,until}: r = reason code, n = note, d = day
+   marked, until = first day the hold no longer applies (blank = until it is
+   cleared or the order ships). Two holds are automatic and never stored:
+   'closed' on a day with no collection (closeFrom up to the day before
+   shipFrom) and 'cutoff' for an order entered at/after the cut-off time on
+   the paste day. A manual reason beats an automatic one.                  */
+const NS_URL='ship-reasons.json', NS_API='https://api.github.com/repos/Luke5446/SOPtracker/contents/ship-reasons.json', LS_NS='ordertracker_noship';
+const NS_REASONS=[['stock','No stock','Sage shows stock but it is not on the shelf'],['emb','Needs EMB / transfer','embroidery or a transfer still to do'],['cust','Customer request','the customer asked us to hold it'],['cutoff','After cut-off','ordered after the cut-off time, goes next working day'],['closed','Site closed / no collection','no DPD or pallet collection that day'],['other','Other','see the note']];
+const NS_LABEL=Object.fromEntries(NS_REASONS.map(r=>[r[0],r[1]]));
+let NS=Object.assign({orders:{},pending:{},updated:'',ok:false,msg:''},lsGet(LS_NS,{}));NS.orders=NS.orders||{};NS.pending=NS.pending||{};
+const nsCanEdit=()=>IS_EDITOR||!!pubToken();
+const nsSaveLocal=()=>lsSet(LS_NS,{orders:NS.orders,pending:NS.pending,updated:NS.updated});
+const noDespDay=d=>{const f=SET.closeFrom,t=SET.shipFrom||SET.firstDesp;return !!(f&&t&&d>=f&&d<t)};   // no DPD / pallet collection on this day
+const nextDespDay=d=>{let x=addDays(pd(d),1);while(!isWorkDay(x)||noDespDay(isoD(x)))x=addDays(x,1);return isoD(x)};   // next working day with a collection
+function nsReason(o,d){
+  d=d||pasteDay();const e=NS.orders[o.key];
+  if(e&&(!e.until||d<e.until))return Object.assign({auto:false},e);
+  if(noDespDay(d))return {r:'closed',auto:true,n:'no collection – first stock despatch '+fdl(pd(SET.shipFrom||SET.firstDesp)),d};
+  if(SET.cutOff&&o.added===d&&o.addedT&&o.addedT>=SET.cutOff)return {r:'cutoff',auto:true,n:'entered '+o.addedT+', after the '+SET.cutOff+' cut-off',d};
+  return null;
+}
+const nsBreak=rs=>Object.entries(rs||{}).map(([k,v])=>(NS_LABEL[k]||k)+' '+v).join(' · ');
+function nsCell(o){const r=nsReason(o);if(!r)return '';
+  return `<span class="pill p-ns" title="${esc(NS_REASONS.find(x=>x[0]===r.r)?.[2]||'')}">${esc(NS_LABEL[r.r]||r.r)}</span>${r.n?'<div class="sm">'+esc(r.n)+'</div>':''}<div class="sm">${r.auto?'auto':'marked '+fd(pd(r.d))+(r.until?' · back '+fd(pd(r.until)):'')}${!r.auto&&nsCanEdit()?'<a class="nsClr" onclick="event.stopPropagation();nsClear(\''+esc(o.key)+'\')">clear</a>':''}</div>`}
+function nsMark(){
+  if(!UI.nsR){alert('Pick the reason first (the "Can\'t ship – why?" box).');return}
+  const d=pasteDay(),ks=[...UI.pick].filter(k=>{const o=ORD_IDX.get(k);return o&&o.shipToday});if(!ks.length)return;
+  ks.forEach(k=>{const o=ORD_IDX.get(k);NS.orders[k]={co:o.co==='TIBARD'?'T':'O',so:o.doc,r:UI.nsR,n:(UI.nsN||'').trim(),d,until:UI.nsR==='cutoff'?nextDespDay(d):UI.nsR==='closed'&&noDespDay(d)?(SET.shipFrom||SET.firstDesp):null};NS.pending[k]='set'});
+  UI.pick=new Set();UI.nsN='';nsSaveLocal();build();render();nsSave();
+}
+function nsClear(k){delete NS.orders[k];NS.pending[k]='del';nsSaveLocal();build();render();nsSave()}
+function nsApply(remote){   // remote file wins except for keys changed on this PC and not yet written
+  const ro=(remote&&remote.orders)||{};
+  Object.keys(NS.orders).forEach(k=>{if(!NS.pending[k]&&!ro[k])delete NS.orders[k]});
+  Object.keys(ro).forEach(k=>{if(!NS.pending[k])NS.orders[k]=ro[k]});
+  NS.updated=(remote&&remote.updated)||NS.updated;NS.ok=true;nsSaveLocal();
+}
+function fetchNoShip(){
+  fetch(NS_URL+'?t='+Date.now()).then(r=>{if(r.status===404)return {orders:{}};if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(j=>{
+    nsApply(j);if(DATA.so.length){build();render()}
+    if(Object.keys(NS.pending).length&&pubToken())nsSave();   // changes made while offline / without the file: write them now
+  }).catch(e=>{NS.ok=false;NS.err=String(e.message||e)});
+}
+let NS_SAVING=false;
+function nsSave(){
+  const tok=pubToken();const setMsg=(t,bad)=>{NS.msg=t;const el=document.getElementById('nsMsg');if(el){el.textContent=t;el.style.color=bad?'var(--red)':''}};
+  if(!tok){setMsg('Saved on this PC only – add the publishing token (Publish for team) to share the reasons.',true);return}
+  if(NS_SAVING)return;NS_SAVING=true;setMsg('Saving…');
+  const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
+  const attempt=n=>fetch(NS_API+'?t='+Date.now(),{headers,cache:'no-store'})
+    .then(r=>{if(r.status===404)return {sha:null,content:''};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
+    .then(f=>{let remote={orders:{}};try{if(f.content)remote=JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\n/g,'')))))}catch(e){}
+      const merged=Object.assign({},remote.orders||{});Object.keys(NS.pending).forEach(k=>{if(NS.pending[k]==='del')delete merged[k];else if(NS.orders[k])merged[k]=NS.orders[k]});
+      const td=isoD(today()),old=isoD(addDays(today(),-90));Object.keys(merged).forEach(k=>{const e=merged[k];const o=ORD_IDX.get(k);
+        if((e.until&&e.until<=td&&e.d<isoD(addDays(today(),-14)))||(e.d&&e.d<old)||(DATA.so.length&&!NS.pending[k]&&(!o||o.status==='done'||o.ic)))delete merged[k]});   // tidy: expired holds, very old marks, orders that have shipped
+      const j={_about:"Can't-ship reasons from the Order tracker (v2.36). orders[company-SO key] = {co: T/O, so, r: reason code (stock / emb / cust / cutoff / closed / other), n: note, d: day marked, until: first day the hold no longer applies (null = until cleared or shipped)}. Orders here are in stock but held back; they are left out of the Can ship list, the pick list and the Sent next day KPI, and counted by reason. Kept for the WMS.",
+        updated:new Date().toISOString(),orders:merged};
+      const json=JSON.stringify(j,null,1),body={message:"Can't-ship reasons updated from the order tracker ("+Object.keys(merged).length+' orders)',content:pubB64(json)};if(f.sha)body.sha=f.sha;
+      return fetch(NS_API,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)}).then(r=>{if((r.status===409||r.status===422)&&n<3)return attempt(n+1);if(!r.ok)throw new Error('GitHub refused the save ('+r.status+')');NS.orders=merged;NS.pending={};NS.updated=j.updated;nsSaveLocal();setMsg('Saved – the team sees it within a minute.')})})
+    .catch(e=>setMsg('Not saved to GitHub ('+String(e.message||e)+') – kept on this PC, will retry on the next change.',true))
+    .finally(()=>{NS_SAVING=false});
+  attempt(1);
 }
 function exportShipKpi(){
   const cell=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
-  const lines=[['Paste day','Shippable (clean)','Carried over','Sent since last paste','Sent within 1 working day','Working days waited (sum)'].map(cell).join(',')];
-  Object.keys(SHIP.days).sort().forEach(k=>{const x=SHIP.days[k];lines.push([k,x.n,x.carried,x.sent,x.wd2||0,x.wd].map(cell).join(','))});
+  const lines=[['Paste day','Shippable (clean)','Carried over','Sent since last paste','Sent within 1 working day','Working days waited (sum)','Held with a reason'].concat(NS_REASONS.map(r=>'Held – '+r[1])).map(cell).join(',')];
+  Object.keys(SHIP.days).sort().forEach(k=>{const x=SHIP.days[k];lines.push([k,x.n,x.carried,x.sent,x.wd2||0,x.wd,x.held||0].concat(NS_REASONS.map(r=>(x.rs||{})[r[0]]||0)).map(cell).join(','))});
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}));a.download='shippable-not-sent-kpi-'+iso(today())+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
 
@@ -1992,7 +2075,7 @@ function readHash(){const m=/[#&]so=([^&]+)/.exec(location.hash);if(m){UI.find=d
 window.addEventListener('hashchange',()=>{readHash();render()});
 (function init(){
   applyMode();pubRefreshBtn();readHash();
-  refreshFeeds(true);fetchNPS();fetchBins();fetchOtif();   // v2.26
+  refreshFeeds(true);fetchNPS();fetchBins();fetchOtif();   // v2.26 (fetchNoShip runs inside refreshFeeds, v2.36)
   fetchDesp(()=>{if(UI.tab==='desp')render();else{const dd=DESP.days[isoD(today())];document.getElementById('n-desp').textContent=dd?dd.o:0}});   // v2.32
   // v2.14: the planner feeds were only read when the page opened, so a tab left open all day missed works orders raised
   // since (a line showed "needs a works order" while the planner had one). Re-read when the tab comes back into view
