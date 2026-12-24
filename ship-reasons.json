@@ -1,6 +1,6 @@
 {
  "_about": "Can't-ship reasons from the Order tracker (v2.36). orders[company-SO key] = {co: T/O, so, r: reason code (stock / emb / cust / cutoff / closed / other), n: note, d: day marked, until: first day the hold no longer applies (null = until cleared or shipped)}. Orders here are in stock but held back; they are left out of the Can ship list, the pick list and the Sent next day KPI, and counted by reason. Kept for the WMS.",
- "updated": "2026-12-24T11:20:33.403Z",
+ "updated": "2026-12-24T11:21:06.423Z",
  "orders": {
   "OLIVER HARVEY|119022": {
    "co": "O",
@@ -79,6 +79,14 @@
    "so": "876674",
    "r": "emb",
    "n": "",
+   "d": "2026-12-24",
+   "until": null
+  },
+  "TIBARD|876751": {
+   "co": "T",
+   "so": "876751",
+   "r": "other",
+   "n": "Hold back for C129 stock",
    "d": "2026-12-24",
    "until": null
   }
