@@ -145,7 +145,7 @@ An order carried over with **no** reason still counts as not picked and
 packed in time. Tick a held order and mark again to change the reason, or
 **clear** it.
 
-Two reasons are automatic and never stored: **After cut-off** for an order
+Two reasons are automatic and never stored (v2.37: they show as a red pill on the Can ship row and count the order out of the KPI, but the order stays on the list until someone picks a reason on its row): **After cut-off** for an order
 entered at or after the cut-off time (Settings, 13:00) on the paste day –
 column AE of the paste, `SOPOrderReturn.DateTimeCreated` – which comes back
 the next working day; and **Site closed / no collection** from the first
@@ -170,6 +170,15 @@ on-prem: the model is built from three plain feeds (SO/PO/STK rows, works
 orders, containers) and nothing else.
 
 ## Changelog
+
+- v2.37 (24 Dec 2026) – can't-ship follow-ups: the automatic flags (After
+  cut-off, Site closed) now stay on the Can ship list as a red pill and only
+  drop an order to **Not shipping** when someone chooses a reason; a reason
+  drop-down on every row (blank = back on the list); new reason **Booked in
+  after 15:00**; dragging over a code to copy it no longer opens the order;
+  new **Late supplier POs** tile (requested date passed, stock outstanding,
+  grouped by PO with the live sales orders waiting on it, CSV); the late tile
+  reads "late sales orders waiting for a supplier PO".
 
 - v2.36 (24 Dec 2026) – **Can't ship reasons**: tick orders on the Can ship
   list and say why they are not going (no stock / needs EMB / customer
