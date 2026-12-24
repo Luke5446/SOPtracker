@@ -89,6 +89,10 @@
      AC OrderDate       SO/PO: header DocumentDate (the date the order was
                         raised in Sage), yyyy-mm-dd
      AD EnteredBy       SO/PO: DocumentCreatedBy, the Sage login that raised it
+     AE EnteredAt       SO: time of day the order was entered (DateTimeCreated,
+                        hh:mm). v2.36: the tracker marks an order entered at or
+                        after the cut-off time (13:00) as "After cut-off" for
+                        that day. Blank on PO and other rows.
 
    DEL rows (v2.20, for the warehouse pick list): one per live order, both
    companies. A = DEL, B = company, C = key, F = SO number, AB = status, and
@@ -160,7 +164,7 @@ DECLARE @so TABLE (
     FulfilMethodID nvarchar(10) COLLATE DATABASE_DEFAULT, LinkID nvarchar(40) COLLATE DATABASE_DEFAULT,
     B2BCount nvarchar(10) COLLATE DATABASE_DEFAULT, Intercompany nvarchar(1) COLLATE DATABASE_DEFAULT,
     DocStatusID nvarchar(10) COLLATE DATABASE_DEFAULT, OrderDate nvarchar(10) COLLATE DATABASE_DEFAULT,
-    EnteredBy nvarchar(255) COLLATE DATABASE_DEFAULT);
+    EnteredBy nvarchar(255) COLLATE DATABASE_DEFAULT, EnteredAt nvarchar(5) COLLATE DATABASE_DEFAULT);
 DECLARE @po TABLE (
     Company nvarchar(20) COLLATE DATABASE_DEFAULT, RowKey nvarchar(60) COLLATE DATABASE_DEFAULT,
     ProductCode nvarchar(60) COLLATE DATABASE_DEFAULT, Description nvarchar(255) COLLATE DATABASE_DEFAULT,
@@ -171,7 +175,7 @@ DECLARE @po TABLE (
     FulfilMethodID nvarchar(10) COLLATE DATABASE_DEFAULT, LinkID nvarchar(40) COLLATE DATABASE_DEFAULT,
     B2BCount nvarchar(10) COLLATE DATABASE_DEFAULT, Intercompany nvarchar(1) COLLATE DATABASE_DEFAULT,
     DocStatusID nvarchar(10) COLLATE DATABASE_DEFAULT, OrderDate nvarchar(10) COLLATE DATABASE_DEFAULT,
-    EnteredBy nvarchar(255) COLLATE DATABASE_DEFAULT);
+    EnteredBy nvarchar(255) COLLATE DATABASE_DEFAULT, EnteredAt nvarchar(5) COLLATE DATABASE_DEFAULT);
 DECLARE @cmt TABLE (
     Company nvarchar(20) COLLATE DATABASE_DEFAULT, RowKey nvarchar(60) COLLATE DATABASE_DEFAULT,
     Description nvarchar(max) COLLATE DATABASE_DEFAULT, DocNo nvarchar(40) COLLATE DATABASE_DEFAULT,
@@ -240,7 +244,7 @@ GROUP BY b.POPOrderReturnID;
    ------------------------------------------------------------------------ */
 INSERT INTO @so (Company, RowKey, ProductCode, Description, DocNo, LineSeq, AccountNo, AccountName,
                  Reference, DateISO, Qty1, Qty2, Qty3, Qty4, FulfilMethodID, LinkID, B2BCount,
-                 Intercompany, DocStatusID, OrderDate, EnteredBy)
+                 Intercompany, DocStatusID, OrderDate, EnteredBy, EnteredAt)
 /* ---------------------------------------------------------------- TIBARD -- */
 SELECT
     'TIBARD',
@@ -267,7 +271,8 @@ SELECT
     CASE WHEN cust.CustomerAccountNumber = 'OLIVER' THEN 'Y' ELSE '' END,
     CAST(sor.DocumentStatusID AS varchar(10)),
     ISNULL(CONVERT(varchar(10), sor.DocumentDate, 23),''),
-    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(sor.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' ')))
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(sor.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    ISNULL(CONVERT(varchar(5), sor.DateTimeCreated, 108),'')   /* AE: entry time hh:mm */
 FROM        S200_LIVE.dbo.SOPOrderReturn      sor
 INNER JOIN  S200_LIVE.dbo.SOPOrderReturnLine  sorl ON sorl.SOPOrderReturnID    = sor.SOPOrderReturnID
 LEFT  JOIN  S200_LIVE.dbo.SLCustomerAccount   cust ON cust.SLCustomerAccountID = sor.CustomerID
@@ -302,7 +307,8 @@ SELECT
     CASE WHEN cust.CustomerAccountNumber = 'TIB003' THEN 'Y' ELSE '' END,
     CAST(sor.DocumentStatusID AS varchar(10)),
     ISNULL(CONVERT(varchar(10), sor.DocumentDate, 23),''),
-    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(sor.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' ')))
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(sor.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    ISNULL(CONVERT(varchar(5), sor.DateTimeCreated, 108),'')   /* AE: entry time hh:mm */
 FROM        OliverHarveyLive.dbo.SOPOrderReturn      sor
 INNER JOIN  OliverHarveyLive.dbo.SOPOrderReturnLine  sorl ON sorl.SOPOrderReturnID    = sor.SOPOrderReturnID
 LEFT  JOIN  OliverHarveyLive.dbo.SLCustomerAccount   cust ON cust.SLCustomerAccountID = sor.CustomerID
@@ -454,7 +460,7 @@ OPTION (RECOMPILE);
    ------------------------------------------------------------------------ */
 INSERT INTO @po (Company, RowKey, ProductCode, Description, DocNo, LineSeq, AccountNo, AccountName,
                  Reference, DateISO, Qty1, Qty2, Qty3, Qty4, FulfilMethodID, LinkID, B2BCount,
-                 Intercompany, DocStatusID, OrderDate, EnteredBy)
+                 Intercompany, DocStatusID, OrderDate, EnteredBy, EnteredAt)
 /* ---------------------------------------------------------------- TIBARD -- */
 SELECT
     'TIBARD',
@@ -479,7 +485,8 @@ SELECT
     '',
     CAST(por.DocumentStatusID AS varchar(10)),
     ISNULL(CONVERT(varchar(10), por.DocumentDate, 23),''),
-    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(por.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' ')))
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(por.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    ''   /* AE: not used on PO rows */
 FROM        S200_LIVE.dbo.POPOrderReturn      por
 INNER JOIN  S200_LIVE.dbo.POPOrderReturnLine  porl ON porl.POPOrderReturnID    = por.POPOrderReturnID
 LEFT  JOIN  S200_LIVE.dbo.PLSupplierAccount   supp ON supp.PLSupplierAccountID = por.SupplierID
@@ -515,7 +522,8 @@ SELECT
     CASE WHEN supp.SupplierAccountNumber = 'TIB001' THEN 'Y' ELSE '' END,
     CAST(por.DocumentStatusID AS varchar(10)),
     ISNULL(CONVERT(varchar(10), por.DocumentDate, 23),''),
-    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(por.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' ')))
+    LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ISNULL(por.DocumentCreatedBy,''), CHAR(9),' '), CHAR(13),' '), CHAR(10),' '))),
+    ''   /* AE: not used on PO rows */
 FROM        OliverHarveyLive.dbo.POPOrderReturn      por
 INNER JOIN  OliverHarveyLive.dbo.POPOrderReturnLine  porl ON porl.POPOrderReturnID    = por.POPOrderReturnID
 LEFT  JOIN  OliverHarveyLive.dbo.PLSupplierAccount   supp ON supp.PLSupplierAccountID = por.SupplierID
@@ -702,48 +710,48 @@ SELECT  RowType, Company, RowKey, ProductCode, Description, DocNo, LineSeq,
         AccountNo, AccountName, Reference, DateISO, Qty1, Qty2, Qty3, Qty4,
         FulfilMethodID, LinkID, B2BCount, Intercompany,
         Manufacturer, StockHeld, WebsiteOH, ProductGroup,
-        BOMItemTypeID, LeadTime, LeadTimeUnitID, MOQ, DocStatusID, OrderDate, EnteredBy
+        BOMItemTypeID, LeadTime, LeadTimeUnitID, MOQ, DocStatusID, OrderDate, EnteredBy, EnteredAt
 FROM (
     SELECT 'SO' AS RowType, Company, RowKey, ProductCode, Description, DocNo, LineSeq,
            AccountNo, AccountName, Reference, DateISO, Qty1, Qty2, Qty3, Qty4,
            FulfilMethodID, LinkID, B2BCount, Intercompany,
            '' AS Manufacturer, '' AS StockHeld, '' AS WebsiteOH, '' AS ProductGroup,
            '' AS BOMItemTypeID, '' AS LeadTime, '' AS LeadTimeUnitID,
-           CAST(NULL AS decimal(18,2)) AS MOQ, DocStatusID, OrderDate, EnteredBy
+           CAST(NULL AS decimal(18,2)) AS MOQ, DocStatusID, OrderDate, EnteredBy, EnteredAt
     FROM   @so
     UNION ALL
     SELECT 'CMT', Company, RowKey, '' AS ProductCode, Description, DocNo, LineSeq,
            '' AS AccountNo, '' AS AccountName, '' AS Reference, '' AS DateISO,
            CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)),
            '' AS FulfilMethodID, '' AS LinkID, '' AS B2BCount, '' AS Intercompany,
-           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy
+           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy, '' AS EnteredAt
     FROM   @cmt
     UNION ALL
     SELECT 'TXT', Company, RowKey, '' AS ProductCode, Description, DocNo, LineSeq,
            '' AS AccountNo, '' AS AccountName, '' AS Reference, '' AS DateISO,
            Qty1, Qty2, Qty3, CAST(NULL AS decimal(18,2)),
            '' AS FulfilMethodID, '' AS LinkID, '' AS B2BCount, '' AS Intercompany,
-           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy
+           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy, '' AS EnteredAt
     FROM   @txt
     UNION ALL
     SELECT 'DEL', Company, RowKey, '' AS ProductCode, Description, DocNo, 0 AS LineSeq,
            '' AS AccountNo, '' AS AccountName, '' AS Reference, '' AS DateISO,
            CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)), CAST(NULL AS decimal(18,2)),
            '' AS FulfilMethodID, '' AS LinkID, '' AS B2BCount, '' AS Intercompany,
-           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy
+           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, '' AS OrderDate, '' AS EnteredBy, '' AS EnteredAt
     FROM   @del
     UNION ALL
     SELECT 'PO', Company, RowKey, ProductCode, Description, DocNo, LineSeq,
            AccountNo, AccountName, Reference, DateISO, Qty1, Qty2, Qty3, Qty4,
            FulfilMethodID, LinkID, B2BCount, Intercompany,
-           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, OrderDate, EnteredBy
+           '', '', '', '', '', '', '', CAST(NULL AS decimal(18,2)), DocStatusID, OrderDate, EnteredBy, EnteredAt
     FROM   @po
     UNION ALL
     SELECT 'STK', Company, RowKey, ProductCode, Description, '' AS DocNo, CAST(NULL AS int) AS LineSeq,
            AccountNo, AccountName, Reference, '' AS DateISO, Qty1, Qty2, Qty3, Qty4,
            FulfilMethodID, '' AS LinkID, B2B12m AS B2BCount, '' AS Intercompany,
            Manufacturer, StockHeld, WebsiteOH, ProductGroup,
-           BOMItemTypeID, LeadTime, LeadTimeUnitID, MOQ, '' AS DocStatusID, '' AS OrderDate, '' AS EnteredBy
+           BOMItemTypeID, LeadTime, LeadTimeUnitID, MOQ, '' AS DocStatusID, '' AS OrderDate, '' AS EnteredBy, '' AS EnteredAt
     FROM   @stk
 ) allrows
 ORDER BY CASE RowType WHEN 'SO' THEN 1 WHEN 'CMT' THEN 2 WHEN 'TXT' THEN 2 WHEN 'DEL' THEN 2 WHEN 'PO' THEN 3 ELSE 4 END,

@@ -132,6 +132,37 @@ hand in GitHub. The flag is not in `ordertracker_live.sql` yet; once the
 Sage column holding it is confirmed it could ride along with the daily
 paste instead.
 
+### Can't ship reasons (v2.36)
+
+On the **Can ship in full today** list the warehouse ticks the orders that
+are not going out and picks a reason from **Can't ship – why?** (No stock –
+Sage shows stock but it is not on the shelf; Needs EMB / transfer; Customer
+request; After cut-off; Site closed / no collection; Other, with a note),
+then **Mark ticked**. Those orders move to **Not shipping – reason given**
+under the list, leave the pick list print and the **Sent next day** KPI,
+and the KPI table counts them by reason (CSV has a column per reason).
+An order carried over with **no** reason still counts as not picked and
+packed in time. Tick a held order and mark again to change the reason, or
+**clear** it.
+
+Two reasons are automatic and never stored: **After cut-off** for an order
+entered at or after the cut-off time (Settings, 13:00) on the paste day –
+column AE of the paste, `SOPOrderReturn.DateTimeCreated` – which comes back
+the next working day; and **Site closed / no collection** from the first
+closed day up to the day before the **first stock despatch** date (Settings,
+4 Jan 2027; the EMB first despatch of 5 Jan is separate). A manual reason
+beats an automatic one.
+
+Reasons are kept in `ship-reasons.json` in the repo
+(`orders[key] = {co, so, r, n, d, until}`), written straight away with the
+publishing token like the can't-part-ship list, so every PC sees them within
+minutes. The marking controls show in `?edit` or on any PC that has the
+token; without a token the marks stay on that PC (`ordertracker_noship`)
+until one is added. On save the file is tidied: expired holds, marks over
+90 days old and orders that have shipped are dropped. In the shippable log
+an order's clock restarts on the day a hold ends (`hd`, `rs`), and an order
+that left the live list while held is logged as `heldGone`, not `sent`.
+
 ## Later
 
 Built so the Sage paste can be swapped for a live Sage link when the apps move
@@ -139,6 +170,15 @@ on-prem: the model is built from three plain feeds (SO/PO/STK rows, works
 orders, containers) and nothing else.
 
 ## Changelog
+
+- v2.36 (24 Dec 2026) – **Can't ship reasons**: tick orders on the Can ship
+  list and say why they are not going (no stock / needs EMB / customer
+  request / after cut-off / site closed / other + note). They move to a
+  **Not shipping – reason given** list, leave the pick list and the Sent
+  next day KPI, and the KPI counts them by reason. After-cut-off orders
+  (new paste column AE = entry time, Settings cut-off 13:00) and no-collection
+  days (24 Dec–3 Jan, first stock despatch 4 Jan, Settings) are marked
+  automatically. Kept in `ship-reasons.json`. Older A–AD pastes still load.
 
 - v2.33 (22 Dec 2026) – despatch log: anything despatched after the day's
   last paste now counts to the **following day** (the last paste is about
