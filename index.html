@@ -297,6 +297,7 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
         <div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">Lead time <input type="number" id="sEmbLead" min="1" max="60" style="width:70px"> working days · orders from <input type="date" id="sEmbFrom"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">Closed <input type="date" id="sCloseFrom"> to <input type="date" id="sCloseTo"> · first despatch <input type="date" id="sFirstDesp"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">First despatch of <b>stock</b> orders after the closed days <input type="date" id="sShipFrom"> · order cut-off time <input type="time" id="sCutOff"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px">Staff portal address <input type="url" id="sPortal" placeholder="https://…/apps/SOPtracker/" style="width:300px"> <span class="h" style="margin:0">v2.38: once the tracker runs on the site server, put its address here and publish; this GitHub page then shows a "moved" notice and warns before publishing</span></div>
           <div class="h">v2.36: stock orders in stock are marked "Site closed / no collection" automatically from the first closed day up to the day before the stock despatch date (the EMB first despatch above is separate). An order entered at or after the cut-off time is marked "After cut-off" for that day and comes back the next working day.</div>
           <div class="h">v2.23: embroidery / transfer orders placed on or after the "orders from" date get a despatch date = lead time in working days after the order date, skipping weekends, bank holidays and the closed days. A date that lands before the first despatch day moves to it (e.g. closed 24 Dec–3 Jan, back on 4 Jan, first despatch 5 Jan).</div></div>
       </div>
@@ -374,13 +375,13 @@ label.shipClean{display:inline-flex;align-items:center;gap:5px;cursor:pointer;fo
    "Contested": a line only has stock because it is older than another order
    that will go short on the same code.
    ═══════════════════════════════════════════════════════════════════════ */
-const APP_VER='2.37';   // v2.37 (24 Dec 2026): automatic flags (after cut-off, site closed) now stay on the Can ship list as a pill – an order only drops to Not shipping when someone marks it; a reason drop-down on every row; new reason 'Booked in after 15:00'; selecting a code to copy no longer opens the order; new 'Late supplier POs' tile with the sales orders waiting on each PO; 'late sales orders waiting for a supplier PO' wording   // v2.36 (24 Dec 2026): Can't ship reasons – tick orders on the Can ship list and mark why they are not going (no stock, needs EMB, customer request, after cut-off, site closed, other); they move to a 'Not shipping – reason given' list, leave the pick list and the Sent next day KPI, and the KPI counts them by reason. Orders entered after the cut-off time (Settings, 13:00) and days with no collection (24 Dec–3 Jan, first stock despatch 4 Jan) are marked automatically. Reasons are kept in ship-reasons.json so the warehouse and sales see the same list.   // v2.35 (23 Dec 2026): Sent next day KPI fixed – an order is counted sent once (a page reload could count it again until the next publish), the capture ignores the search / company filters, the wait runs to the paste where the order went, and the 22-23 Dec log is repaired   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
+const APP_VER='2.38';   // v2.38 (26 Dec 2026): runs on the staff portal (site server) – under /apps/SOPtracker/ the shared files are read from and saved to the portal's data store with the signed-in user (no GitHub token), the planner / stock planner / BinFinder feeds come from /feeds/, due date changes write to the planner's store copy; Settings > Staff portal address puts a 'moved' notice on the GitHub page   // v2.37 (24 Dec 2026): automatic flags (after cut-off, site closed) now stay on the Can ship list as a pill – an order only drops to Not shipping when someone marks it; a reason drop-down on every row; new reason 'Booked in after 15:00'; selecting a code to copy no longer opens the order; new 'Late supplier POs' tile with the sales orders waiting on each PO; 'late sales orders waiting for a supplier PO' wording   // v2.36 (24 Dec 2026): Can't ship reasons – tick orders on the Can ship list and mark why they are not going (no stock, needs EMB, customer request, after cut-off, site closed, other); they move to a 'Not shipping – reason given' list, leave the pick list and the Sent next day KPI, and the KPI counts them by reason. Orders entered after the cut-off time (Settings, 13:00) and days with no collection (24 Dec–3 Jan, first stock despatch 4 Jan) are marked automatically. Reasons are kept in ship-reasons.json so the warehouse and sales see the same list.   // v2.35 (23 Dec 2026): Sent next day KPI fixed – an order is counted sent once (a page reload could count it again until the next publish), the capture ignores the search / company filters, the wait runs to the paste where the order went, and the 22-23 Dec log is repaired   // v2.34 (22 Dec 2026): Can ship in full today header tidied – count next to the title, wording under the tick boxes, Not sent count white on red   // v2.33 (22 Dec 2026): despatch log – anything despatched after the day's last paste now counts to the following day (was: added back to the day before when the first paste was before 10:00)   // v2.32 (22 Dec 2026): Despatched today tab – every paste is compared with the one before, giving orders / units despatched and picked through the day, a rolling daily history, and despatch-log.json for the phone widget   // v2.31 (21 Dec 2026): a free-text line saying ALL / every / each garment has the logo (SO 874534) marks every garment line EMB, not just the line above it
 const LS_RAW='ordertracker_raw', LS_TS='ordertracker_ts', LS_SET='ordertracker_settings', LS_DUE='ordertracker_wodue', LS_EMBX='ordertracker_embexp', LS_SHIP='ordertracker_shiplog';
 const DEF_SET={
   made:['Tibard','Oliver Harvey','Clockwork','Clockwork Clothing','Clockwork Giant Clothing'],
   groups:['54'], holdSO:false, share:true, soon:7, ahead:10, lateBy:7,
   names:{'amanda':'Amanda Harris','charlotte.haynes':'Charlotte Haynes','Import':'Web','LukeWorrall':'Luke Worrall'},   // v2.24: Sage login (column AD) → name shown next to the order number; any login not listed is tidied automatically (jaime-leigh.thompson → Jaime-Leigh Thompson)
-  embLead:10, embFrom:'2026-12-10', closeFrom:'2026-12-24', closeTo:'2027-01-03', firstDesp:'2027-01-05', shipFrom:'2027-01-04', cutOff:'13:00'   // v2.36: shipFrom = first day stock orders go out after the shutdown (EMB keeps firstDesp); cutOff = an order entered at or after this time ships the next working day   // v2.23: EMB new year date – lead time in working days, orders from embFrom are dated, closeFrom–closeTo are not working days, nothing goes out before firstDesp   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
+  embLead:10, embFrom:'2026-12-10', closeFrom:'2026-12-24', closeTo:'2027-01-03', firstDesp:'2027-01-05', shipFrom:'2027-01-04', cutOff:'13:00', portalUrl:''   // v2.38: portalUrl = the tracker's address on the staff portal once it has moved there (this GitHub page then shows a notice)   // v2.36: shipFrom = first day stock orders go out after the shutdown (EMB keeps firstDesp); cutOff = an order entered at or after this time ships the next working day   // v2.23: EMB new year date – lead time in working days, orders from embFrom are dated, closeFrom–closeTo are not working days, nothing goes out before firstDesp   // v2.21: lateBy = days after the promised date a bought-in PO must land to count as 'well after' on the Can't part ship – PO too late tile
 };
 const CLOCKWORK_ACCTS=['CLO003'];
 let SET=loadSettings();
@@ -396,6 +397,29 @@ const IS_EDITOR=/[?&]edit\b/.test(window.location.search);
 
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+/* ── v2.38: the staff portal ─────────────────────────────────────────────────
+   Served from the site server under /apps/SOPtracker/ the tracker keeps its
+   shared files (data.json, ship-reasons.json, no-part-ship.json, otif-log.json,
+   despatch-log.json) in the portal's data store instead of the GitHub repo:
+   reads GET /api/data/sop/<name>, saves PUT /api/data/sop/<name> with the
+   signed-in user (no token on the PC), the other apps' feeds come from
+   /feeds/<repo>/<file>. The file shapes are unchanged. Until a file exists in
+   the store, the copy committed with the app seeds it (first open after the
+   move). On GitHub Pages nothing changes, except a notice once Settings holds
+   the portal address.                                                       */
+const ON_PORTAL=/^\/apps\//.test(location.pathname), PORTAL_APP='sop', PORTAL_ETAG={};
+const feedUrl=f=>ON_PORTAL?'/feeds/'+f:'https://luke5446.github.io/'+f;
+const portalFile=name=>'/api/data/'+PORTAL_APP+'/'+name.replace(/\.json$/,'');
+function portalRead(name){return fetch(portalFile(name)+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(r.status===404)return null;if(r.status===401){location.href='/?next='+encodeURIComponent(location.pathname+location.search);throw new Error('signed out')}if(!r.ok)throw new Error('portal said '+r.status);PORTAL_ETAG[name]=r.headers.get('ETag')||'';return r.json()})}
+// force=true replaces whatever is there (whole-file publishes); otherwise If-Match from the last read, and a 409 comes back as {conflict:true,current}
+function portalWrite(name,obj,force){const h={'Content-Type':'application/json'};if(!force&&PORTAL_ETAG[name])h['If-Match']=PORTAL_ETAG[name];
+  return fetch(portalFile(name),{method:'PUT',headers:h,body:JSON.stringify(obj)}).then(r=>{PORTAL_ETAG[name]=r.headers.get('ETag')||PORTAL_ETAG[name]||'';
+    if(r.status===409)return r.json().then(cur=>({conflict:true,current:cur}));if(r.status===403)throw new Error('your portal login is view only here');if(r.status===401)throw new Error('signed out of the portal – sign in again');if(!r.ok)throw new Error('portal refused the save ('+r.status+')');return {ok:true}})}
+// a shared file: from the portal store, else the copy next to the page (GitHub Pages, or the seed on the portal). Resolves null when there is none.
+function sharedJson(file){const local=()=>fetch(file+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(r.status===404)return null;if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+  return ON_PORTAL?portalRead(file).then(j=>j===null?local():j):local()}
+function portalBanner(){if(ON_PORTAL||!SET.portalUrl)return;let b=document.getElementById('movedBanner');if(!b){b=document.createElement('div');b.id='movedBanner';b.style.cssText='background:#991b1b;color:#fff;font-weight:700;padding:8px 14px;text-align:center;font-size:14px';document.body.insertBefore(b,document.body.firstChild)}
+  b.innerHTML='&#9888; The Order tracker has moved to the staff portal: <a href="'+esc(SET.portalUrl)+'" style="color:#fde68a">'+esc(SET.portalUrl)+'</a>. This GitHub page is kept as a read-only copy.'}
 function loadSettings(){const s=Object.assign({},DEF_SET,lsGet(LS_SET,{}));if(!Array.isArray(s.made))s.made=DEF_SET.made.slice();if(!Array.isArray(s.groups))s.groups=DEF_SET.groups.slice();if(!s.names||typeof s.names!=='object')s.names=Object.assign({},DEF_SET.names);return s}
 
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[,\s]/g,''));return isNaN(n)?0:n};
@@ -467,8 +491,8 @@ function parseRaw(txt){
 }
 
 /* ── the other apps' published data ────────────────────────────────────── */
-const PP_URL='https://luke5446.github.io/Tibard-Productionplan/data.json';
-const SP_URL='https://luke5446.github.io/Tibard-Stock-Planner/data.json';
+const PP_URL=feedUrl('Tibard-Productionplan/data.json');   // v2.38: /feeds/… on the portal
+const SP_URL=feedUrl('Tibard-Stock-Planner/data.json');
 let PP={ok:false,err:'',wos:[],codes:new Set(),smPending:new Map(),savedAt:'',sopAt:'',rows:new Map(),pipe:[],smPipe:new Map()};
 // v2.5: the planner's pipeline – a works order marked complete counts as stock until 7am the day after, the
 // same rule the planner uses (Sage's overnight routine and the next paste are assumed to carry it by then)
@@ -488,7 +512,7 @@ function noPartShip(o){return !!o.acct&&(NPS.idx.has(npsKey(o.co,o.acct))||NPS.i
 function npsApply(j,local){NPS.ok=true;NPS.err='';NPS.updated=j.updated||'';NPS.source=j.source||'';NPS.local=!!local;
   NPS.customers=(j.customers||[]).map(c=>({co:String(c.co||'').trim(),acct:String(c.acct||'').trim().toUpperCase(),name:String(c.name||'').trim(),group:String(c.group||'').trim()})).filter(c=>c.acct);npsIndex()}
 function fetchNPS(){
-  fetch(NPS_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(j=>{
+  sharedJson(NPS_URL).then(j=>{if(!j)throw new Error('no list on file');
     const loc=IS_EDITOR?lsGet(LS_NPS,null):null;   // a list saved on this PC that GitHub did not take yet stays in front
     if(loc&&loc.customers&&(loc.updated||'')>(j.updated||''))npsApply(loc,true);else{npsApply(j,false);if(loc)try{localStorage.removeItem(LS_NPS)}catch(e){}}
     if(DATA.so.length){build();render()}
@@ -516,6 +540,9 @@ function saveNps(){
   const json=JSON.stringify(j,null,1),tok=pubToken();
   const download=why=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download='no-part-ship.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
     m.className='msg bad';m.textContent=(why?why+' ':'')+'no-part-ship.json downloaded – upload it to the SOPtracker repo. The list is in use on this PC meanwhile.'};
+  if(ON_PORTAL){m.className='msg';m.textContent='Saving to the portal…';   // v2.38
+    portalWrite(NPS_URL,j,true).then(()=>{try{localStorage.removeItem(LS_NPS)}catch(e){}NPS.local=false;m.className='msg ok';m.textContent='Saved – '+list.length+' customers.';setTimeout(()=>closeOv('npsOv'),1200)})
+      .catch(e=>{m.className='msg bad';m.textContent='Not saved ('+String(e.message||e)+'). The list is in use on this PC meanwhile.'});return}
   if(!tok){download('No publishing token on this PC.');return}
   m.className='msg';m.textContent='Writing to GitHub…';
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
@@ -532,7 +559,7 @@ function saveNps(){
 let FEEDS_AT=0;
 function refreshFeeds(force){const now=Date.now();if(!force&&now-FEEDS_AT<5*60*1000)return;FEEDS_AT=now;fetchPP();fetchSP();fetchNoShip()}   // v2.36: reasons too, so the warehouse's marks reach the sales office within minutes
 // v2.20: bin locations for the pick list, from BinFinder's stock.csv (Code, Name, Stock Location Home); read once per page open
-const BIN_URL='https://luke5446.github.io/Binfinder/stock.csv';let BINS=new Map(),BINS_ERR='';
+const BIN_URL=feedUrl('Binfinder/stock.csv');let BINS=new Map(),BINS_ERR='';
 function fetchBins(){fetch(BIN_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(t=>{
   const rows=t.replace(/\r/g,'').split('\n').map(l=>l.split(',').map(x=>x.replace(/^"|"$/g,'').trim()));const h=rows.shift()||[];
   const ci=h.findIndex(x=>/^code$/i.test(x)),bi=h.findIndex(x=>/location/i.test(x));if(ci<0||bi<0)throw new Error('columns not found');
@@ -1512,6 +1539,7 @@ function openSettings(){
   document.getElementById('sNames').value=Object.entries(SET.names||{}).map(([k,v])=>k+' = '+v).join('\n');   // v2.24
   document.getElementById('sEmbLead').value=SET.embLead==null?10:SET.embLead;document.getElementById('sEmbFrom').value=SET.embFrom||'';document.getElementById('sCloseFrom').value=SET.closeFrom||'';document.getElementById('sCloseTo').value=SET.closeTo||'';document.getElementById('sFirstDesp').value=SET.firstDesp||'';   // v2.23
   document.getElementById('sShipFrom').value=SET.shipFrom||'';document.getElementById('sCutOff').value=SET.cutOff||'';   // v2.36
+  document.getElementById('sPortal').value=SET.portalUrl||'';   // v2.38
   document.getElementById('setMsg').textContent='';document.getElementById('setOv').classList.add('show');
 }
 function saveSettings(){
@@ -1521,6 +1549,7 @@ function saveSettings(){
   SET.names={};document.getElementById('sNames').value.split('\n').forEach(l=>{const m=l.match(/^\s*([^=]+?)\s*=\s*(.+?)\s*$/);if(m)SET.names[m[1]]=m[2]});   // v2.24
   SET.embLead=Math.max(1,num(document.getElementById('sEmbLead').value)||10);SET.embFrom=document.getElementById('sEmbFrom').value||'';SET.closeFrom=document.getElementById('sCloseFrom').value||'';SET.closeTo=document.getElementById('sCloseTo').value||'';SET.firstDesp=document.getElementById('sFirstDesp').value||'';   // v2.23
   SET.shipFrom=document.getElementById('sShipFrom').value||'';SET.cutOff=document.getElementById('sCutOff').value||'';   // v2.36
+  SET.portalUrl=document.getElementById('sPortal').value.trim();portalBanner();   // v2.38
   lsSet(LS_SET,SET);build();render();closeOv('setOv');
 }
 function clearSaved(){if(!confirm('Forget the data pasted on this PC and reload what was last published?'))return;try{localStorage.removeItem(LS_RAW);localStorage.removeItem(LS_TS)}catch(e){}RAW='';DATA={so:[],po:[],stk:[],cmt:[],ts:null};build();render();closeOv('setOv');fetchShared()}
@@ -1611,11 +1640,30 @@ function dropDueEdit(){const e=DUE[dueRef];const w=PP.wos.find(x=>x.ref.toUpperC
 // with none, the main token is tried. Neither token is ever shown or logged.
 const PP_REPO='Luke5446/Tibard-Productionplan', PP_API='https://api.github.com/repos/'+PP_REPO+'/contents/data.json', LS_PP_TOKEN='ordertracker_pp_token';
 function ppToken(){try{return localStorage.getItem(LS_PP_TOKEN)||localStorage.getItem(LS_TOKEN)||''}catch(e){return ''}}
+// lays the tracker's due date changes onto the planner's data (s), skipping works orders that are gone or were moved on the planner since
+function dueApply(s,refs){
+  if(!s||!Array.isArray(s.WOs))throw new Error('the planner data has no works orders');
+  const now=new Date().toISOString(),done=[],skip=[];
+  refs.forEach(ref=>{const e=DUE[ref];const wo=s.WOs.find(w=>String(w.ref||'').trim().toUpperCase()===ref);
+    if(!wo){skip.push(ref+' is no longer a live works order');return}
+    if((wo.dueSetAt||'')>(e.setAt||'')){skip.push(ref+' was moved on the planner after this change');return}
+    if(wo.due!==e.due){wo.due=e.due;wo.dueSetAt=now;wo.dueSetBy='ordertracker'}done.push(ref+' → '+e.due)});
+  return {done,skip};
+}
 function publishDueEdits(cb){
   const refs=Object.keys(DUE);if(!refs.length){cb(true,'');return}
   const tok=ppToken();if(!tok){cb(false,'no token');return}
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const fail=e=>cb(false,String(e&&e.message||e));
+  if(ON_PORTAL){   // v2.38: the planner's data in the portal store; needs edit rights on the production plan
+    const PLAN='/api/data/plan/data';let etag='';
+    const go=n=>fetch(PLAN+'?t='+Date.now(),{cache:'no-store'})
+      .then(r=>{if(r.status===404)throw new Error('the production planner has not been moved to the portal yet');if(r.status===403)throw new Error('your portal login cannot change the production planner');if(!r.ok)throw new Error('portal said '+r.status);etag=r.headers.get('ETag')||'';return r.json()})
+      .then(s=>{const {done,skip}=dueApply(s,refs);if(!done.length){refs.forEach(r=>delete DUE[r]);dueSave();cb(true,skip.join('\n'));return null}
+        return fetch(PLAN,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':etag},body:JSON.stringify(s)}).then(r=>{if(r.status===409&&n<3){go(n+1);return}if(!r.ok)throw new Error('the portal refused the planner save ('+r.status+')');
+          refs.forEach(r=>delete DUE[r]);dueSave();PP.wos.forEach(w=>{w.dueEdited=false});cb(true,skip.join('\n'))})})
+      .catch(fail);
+    go(1);return}
   const attempt=n=>{
     let sha=null;
     fetch(PP_API+'?t='+Date.now(),{headers,cache:'no-store'})                       // the file's sha (data.json is over 1 MB, so the content is not in this reply)
@@ -1623,12 +1671,7 @@ function publishDueEdits(cb){
       .then(j=>{sha=j.sha;return fetch(PP_API+'?t='+Date.now(),{headers:{'Authorization':'Bearer '+tok,'Accept':'application/vnd.github.raw+json'},cache:'no-store'})})
       .then(r=>{if(!r.ok)throw new Error('GitHub said '+r.status+' reading the planner data');return r.json()})
       .then(s=>{
-        if(!s||!Array.isArray(s.WOs))throw new Error('the planner data has no works orders');
-        const now=new Date().toISOString(),done=[],skip=[];
-        refs.forEach(ref=>{const e=DUE[ref];const wo=s.WOs.find(w=>String(w.ref||'').trim().toUpperCase()===ref);
-          if(!wo){skip.push(ref+' is no longer a live works order');return}
-          if((wo.dueSetAt||'')>(e.setAt||'')){skip.push(ref+' was moved on the planner after this change');return}
-          if(wo.due!==e.due){wo.due=e.due;wo.dueSetAt=now;wo.dueSetBy='ordertracker'}done.push(ref+' → '+e.due)});
+        const {done,skip}=dueApply(s,refs);
         if(!done.length){refs.forEach(r=>delete DUE[r]);dueSave();cb(true,skip.join('\n'));return null}
         const body={message:'Due date'+(done.length>1?'s':'')+' changed from the order tracker: '+done.join(', '),content:pubB64(JSON.stringify(s))};if(sha)body.sha=sha;
         return fetch(PP_API,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)})
@@ -1641,9 +1684,10 @@ function publishDueEdits(cb){
 }
 
 const PUB_REPO='Luke5446/SOPtracker', PUB_API='https://api.github.com/repos/'+PUB_REPO+'/contents/data.json', LS_TOKEN='ordertracker_token';
-function pubToken(){try{return localStorage.getItem(LS_TOKEN)||''}catch(e){return ''}}
+function pubToken(){if(ON_PORTAL)return 'portal';try{return localStorage.getItem(LS_TOKEN)||''}catch(e){return ''}}   // v2.38: on the portal the signed-in user stands in for the token
 function pubSetup(){
   if(!IS_EDITOR)return;
+  if(ON_PORTAL){alert('On the staff portal, Publish saves through your login. No GitHub token is needed on this PC.');return}
   const cur=pubToken();
   const t=prompt('Paste the GitHub publishing token for this PC (fine-grained token with Contents: read and write on '+PUB_REPO+').\n\nLeave empty and press OK to remove the token from this PC.',cur?'(kept)':'');
   if(t===null)return;
@@ -1653,7 +1697,7 @@ function pubSetup(){
   if(t2!==null){try{if(t2.trim()==='-')localStorage.removeItem(LS_PP_TOKEN);else if(t2&&t2!=='(kept)')localStorage.setItem(LS_PP_TOKEN,t2.trim())}catch(e){alert('Could not keep the planner token in this browser.')}}
   pubRefreshBtn();
 }
-function pubRefreshBtn(){const b=document.getElementById('pubSetupBtn');if(b)b.innerHTML=pubToken()?'&#9881; Token':'&#9881; Set up this PC';const pb=document.getElementById('pubBtn');if(pb)pb.title=pubToken()?'Puts data.json into the repo; the team sees it within a minute':'Needs a token: click Set up this PC and paste the publishing token';const w=document.getElementById('pubWarn');if(w&&pubToken())w.style.display='none'}
+function pubRefreshBtn(){const b=document.getElementById('pubSetupBtn');if(b&&ON_PORTAL)b.style.display='none';if(b)b.innerHTML=pubToken()?'&#9881; Token':'&#9881; Set up this PC';const pb=document.getElementById('pubBtn');if(pb)pb.title=pubToken()?'Puts data.json into the repo; the team sees it within a minute':'Needs a token: click Set up this PC and paste the publishing token';const w=document.getElementById('pubWarn');if(w&&pubToken())w.style.display='none'}
 function pubNoToken(){
   let w=document.getElementById('pubWarn');
   if(!w){w=document.createElement('span');w.id='pubWarn';w.style.cssText='color:#fff;background:#dc2626;font-weight:700;font-size:12px;padding:3px 8px;border-radius:6px;cursor:pointer;white-space:nowrap';w.title='Click Set up this PC and paste the publishing token';w.onclick=pubSetup;
@@ -1670,6 +1714,7 @@ let pubBusy=false;
 function publishTeam(){
   if(!IS_EDITOR){alert('View-only mode.');return}
   if(pubBusy)return;
+  if(!ON_PORTAL&&SET.portalUrl&&!confirm('The Order tracker has moved to the staff portal:\n'+SET.portalUrl+'\n\nPublish to GitHub from this old address anyway?'))return;   // v2.38
   const raw=RAW||'';
   const nd=Object.keys(DUE).length;
   if(!raw||!DATA.so.length){if(nd){publishDueOnly();return}alert('Paste today\'s data first'+(embXPending()?' (the expected dates are published with it)':'')+'.');return}
@@ -1680,7 +1725,9 @@ function publishTeam(){
   pubBusy=true;pb.innerHTML='&#8987; Publishing&hellip;';
   const done=(ok,err)=>{pubBusy=false;pb.innerHTML=was;
     if(ok){pb.innerHTML='&#10003; Published';setTimeout(()=>{pb.innerHTML=was},4000);DATA.pubAt=state.savedAt;EMBX_PUB=JSON.parse(JSON.stringify(EMBX));render();publishOtif(tok,()=>publishDesp(tok));if(Object.keys(DUE).length)publishDueOnly()}   // v2.26: the OTIF log goes up with the data
+    else if(ON_PORTAL)alert('The portal did not take the publish ('+err+'). Nothing was saved; try again in a moment.')
     else publishDownload(json,'GitHub did not take the publish ('+err+').')};
+  if(ON_PORTAL){portalWrite('data.json',state,true).then(()=>done(true)).catch(e=>done(false,String(e.message||e)));return}   // v2.38: the newest paste wins, as with the repo file
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>{
     fetch(PUB_API+'?t='+Date.now(),{headers,cache:'no-store'})
@@ -1702,12 +1749,13 @@ function publishDueOnly(){
     else alert('The due date change'+(n>1?'s were':' was')+' not written to the production planner ('+note+').\n\nThe change is kept on this PC; press Publish for team again once the token is right.')});
 }
 function fetchShared(cb,localTs){
-  fetch('data.json?t='+Date.now()).then(r=>{if(!r.ok)throw new Error('no data.json');return r.json()}).then(s=>{
+  sharedJson('data.json').then(s=>{   // v2.38: the portal store, else data.json next to the page
     if(s)mergeShip(s.shipLog);   // v2.29: the shippable log travels with the publish
     if(s)mergeEmbX(s.embExp);   // v2.4: expected dates set at the production meeting travel with the publish
     if(s&&s.raw&&localTs&&(s.ts||'')<=localTs){build();render();if(cb)cb(true);return}   // this PC's paste is as new or newer: keep it
     if(s&&s.raw){
       if(s.settings&&!IS_EDITOR)SET=Object.assign({},DEF_SET,s.settings);
+      portalBanner();   // v2.38
       if(IS_EDITOR){try{localStorage.setItem(LS_RAW,s.raw);localStorage.setItem(LS_TS,s.ts||'')}catch(e){}}
       applyRaw(s.raw,s.ts||null,s.savedAt||null);
       const bd=document.getElementById('bannerDate');if(bd&&s.savedAt)bd.textContent='(published '+fdt(s.savedAt)+')';
@@ -1832,25 +1880,31 @@ function nsApply(remote){   // remote file wins except for keys changed on this 
   NS.updated=(remote&&remote.updated)||NS.updated;NS.ok=true;nsSaveLocal();
 }
 function fetchNoShip(){
-  fetch(NS_URL+'?t='+Date.now()).then(r=>{if(r.status===404)return {orders:{}};if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(j=>{
+  sharedJson(NS_URL).then(j=>{j=j||{orders:{}};
     nsApply(j);if(DATA.so.length){build();render()}
     if(Object.keys(NS.pending).length&&pubToken())nsSave();   // changes made while offline / without the file: write them now
   }).catch(e=>{NS.ok=false;NS.err=String(e.message||e)});
 }
 let NS_SAVING=false;
+// the shared file's orders with this PC's pending changes laid over, then tidied: expired holds, very old marks, orders that have shipped
+function nsMerged(remote){const merged=Object.assign({},(remote&&remote.orders)||{});Object.keys(NS.pending).forEach(k=>{if(NS.pending[k]==='del')delete merged[k];else if(NS.orders[k])merged[k]=NS.orders[k]});
+  const td=isoD(today()),old=isoD(addDays(today(),-90));Object.keys(merged).forEach(k=>{const e=merged[k];const o=ORD_IDX.get(k);
+    if((e.until&&e.until<=td&&e.d<isoD(addDays(today(),-14)))||(e.d&&e.d<old)||(DATA.so.length&&!NS.pending[k]&&(!o||o.status==='done'||o.ic)))delete merged[k]});return merged}
+const nsFile=merged=>({_about:"Can't-ship reasons from the Order tracker (v2.36). orders[company-SO key] = {co: T/O, so, r: reason code (stock / emb / cust / cutoff / closed / other), n: note, d: day marked, until: first day the hold no longer applies (null = until cleared or shipped)}. Orders here are in stock but held back; they are left out of the Can ship list, the pick list and the Sent next day KPI, and counted by reason. Kept for the WMS.",
+  updated:new Date().toISOString(),orders:merged});
 function nsSave(){
   const tok=pubToken();const setMsg=(t,bad)=>{NS.msg=t;const el=document.getElementById('nsMsg');if(el){el.textContent=t;el.style.color=bad?'var(--red)':''}};
   if(!tok){setMsg('Saved on this PC only – add the publishing token (Publish for team) to share the reasons.',true);return}
   if(NS_SAVING)return;NS_SAVING=true;setMsg('Saving…');
+  if(ON_PORTAL){   // v2.38: read, lay this PC's changes over, write with If-Match; a clash re-reads and tries again
+    const go=n=>portalRead(NS_URL).then(remote=>{const merged=nsMerged(remote),j=nsFile(merged);return portalWrite(NS_URL,j).then(r=>{if(r.conflict){if(n<3)return go(n+1);throw new Error('someone else saved at the same moment')}
+        NS.orders=merged;NS.pending={};NS.updated=j.updated;nsSaveLocal();setMsg('Saved – the team sees it within minutes.')})});
+    go(1).catch(e=>setMsg('Not saved to the portal ('+String(e.message||e)+') – kept on this PC, will retry on the next change.',true)).finally(()=>{NS_SAVING=false});return}
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>fetch(NS_API+'?t='+Date.now(),{headers,cache:'no-store'})
     .then(r=>{if(r.status===404)return {sha:null,content:''};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
     .then(f=>{let remote={orders:{}};try{if(f.content)remote=JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\n/g,'')))))}catch(e){}
-      const merged=Object.assign({},remote.orders||{});Object.keys(NS.pending).forEach(k=>{if(NS.pending[k]==='del')delete merged[k];else if(NS.orders[k])merged[k]=NS.orders[k]});
-      const td=isoD(today()),old=isoD(addDays(today(),-90));Object.keys(merged).forEach(k=>{const e=merged[k];const o=ORD_IDX.get(k);
-        if((e.until&&e.until<=td&&e.d<isoD(addDays(today(),-14)))||(e.d&&e.d<old)||(DATA.so.length&&!NS.pending[k]&&(!o||o.status==='done'||o.ic)))delete merged[k]});   // tidy: expired holds, very old marks, orders that have shipped
-      const j={_about:"Can't-ship reasons from the Order tracker (v2.36). orders[company-SO key] = {co: T/O, so, r: reason code (stock / emb / cust / cutoff / closed / other), n: note, d: day marked, until: first day the hold no longer applies (null = until cleared or shipped)}. Orders here are in stock but held back; they are left out of the Can ship list, the pick list and the Sent next day KPI, and counted by reason. Kept for the WMS.",
-        updated:new Date().toISOString(),orders:merged};
+      const merged=nsMerged(remote),j=nsFile(merged);
       const json=JSON.stringify(j,null,1),body={message:"Can't-ship reasons updated from the order tracker ("+Object.keys(merged).length+' orders)',content:pubB64(json)};if(f.sha)body.sha=f.sha;
       return fetch(NS_API,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)}).then(r=>{if((r.status===409||r.status===422)&&n<3)return attempt(n+1);if(!r.ok)throw new Error('GitHub refused the save ('+r.status+')');NS.orders=merged;NS.pending={};NS.updated=j.updated;nsSaveLocal();setMsg('Saved – the team sees it within a minute.')})})
     .catch(e=>setMsg('Not saved to GitHub ('+String(e.message||e)+') – kept on this PC, will retry on the next change.',true))
@@ -1985,6 +2039,7 @@ function mergeOtif(pub){   // the published log and this PC's: earliest first-se
 function publishOtif(tok,cb){
   if(!IS_EDITOR||!OTIF_DIRTY||!tok){if(cb)cb(true);return}
   const json=JSON.stringify({app:'ordertracker',file:OTIF_FILE,ver:APP_VER,v:1,start:OTIF.start,savedAt:new Date().toISOString(),n:Object.keys(OTIF.orders).length,months:OTIF.months,orders:OTIF.orders});
+  if(ON_PORTAL){portalWrite(OTIF_FILE,JSON.parse(json),true).then(()=>{OTIF_DIRTY=false;if(cb)cb(true)}).catch(e=>{console.warn('OTIF log not saved:',e);if(cb)cb(false)});return}   // v2.38
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>fetch(OTIF_API+'?t='+Date.now(),{headers,cache:'no-store'})
     .then(r=>{if(r.status===404)return {sha:null};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
@@ -1994,7 +2049,7 @@ function publishOtif(tok,cb){
     .catch(e=>{console.warn('OTIF log not published:',e);if(cb)cb(false)});
   attempt(1);
 }
-function fetchOtif(){if(!IS_EDITOR)return;fetch(OTIF_FILE+'?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(j)mergeOtif(j)}).catch(()=>{})}
+function fetchOtif(){if(!IS_EDITOR)return;sharedJson(OTIF_FILE).then(j=>{if(j)mergeOtif(j)}).catch(()=>{})}
 
 /* ── v2.32: despatch log – picked and despatched through the day ────────────
    Every paste on an editor PC is compared with the paste before it. An order
@@ -2064,10 +2119,11 @@ function mergeDesp(pub){
   if(!pub||typeof pub!=='object'||!pub.days)return;
   if(!IS_EDITOR||!DESP.last||(pub.last&&pub.last.ts>DESP.last.ts)){DESP={v:1,last:pub.last||null,days:pub.days};despSave()}
 }
-function fetchDesp(cb){fetch(DESP_FILE+'?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j)mergeDesp(j);if(cb)cb()}).catch(()=>{if(cb)cb()})}
+function fetchDesp(cb){sharedJson(DESP_FILE).then(j=>{if(j)mergeDesp(j);if(cb)cb()}).catch(()=>{if(cb)cb()})}
 function publishDesp(tok,cb){
   if(!IS_EDITOR||!DESP_DIRTY||!tok){if(cb)cb(true);return}
   const json=JSON.stringify({app:'ordertracker',file:DESP_FILE,ver:APP_VER,v:1,savedAt:new Date().toISOString(),days:DESP.days,last:DESP.last});
+  if(ON_PORTAL){portalWrite(DESP_FILE,JSON.parse(json),true).then(()=>{DESP_DIRTY=false;if(cb)cb(true)}).catch(e=>{console.warn('Despatch log not saved:',e);if(cb)cb(false)});return}   // v2.38
   const headers={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
   const attempt=n=>fetch(DESP_API+'?t='+Date.now(),{headers,cache:'no-store'})
     .then(r=>{if(r.status===404)return {sha:null};if(!r.ok)throw new Error('GitHub said '+r.status);return r.json()})
@@ -2116,7 +2172,7 @@ document.querySelectorAll('.ov').forEach(o=>o.addEventListener('click',e=>{if(e.
 function readHash(){const m=/[#&]so=([^&]+)/.exec(location.hash);if(m){UI.find=decodeURIComponent(m[1]);UI.tab='find';const co=/[#&]co=oh/.test(location.hash)?'OLIVER HARVEY':'TIBARD';UI.open=null;const k=co+'|'+UI.find.replace(/^0+/,'');if(ORD_IDX.has(k))UI.open=k}}
 window.addEventListener('hashchange',()=>{readHash();render()});
 (function init(){
-  applyMode();pubRefreshBtn();readHash();
+  applyMode();pubRefreshBtn();readHash();portalBanner();   // v2.38
   refreshFeeds(true);fetchNPS();fetchBins();fetchOtif();   // v2.26 (fetchNoShip runs inside refreshFeeds, v2.36)
   fetchDesp(()=>{if(UI.tab==='desp')render();else{const dd=DESP.days[isoD(today())];document.getElementById('n-desp').textContent=dd?dd.o:0}});   // v2.32
   // v2.14: the planner feeds were only read when the page opened, so a tab left open all day missed works orders raised
